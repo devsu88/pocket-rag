@@ -1,0 +1,948 @@
+package com.pocketrag.app.ui.search
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.pocketrag.app.ai.ModelFileState
+import com.pocketrag.app.ai.ModelId
+import com.pocketrag.app.data.local.entity.IndexedItemEntity
+import com.pocketrag.app.data.local.entity.MediaType
+import com.pocketrag.app.data.repository.SearchResult
+import com.pocketrag.app.ui.common.FormatUtils
+import com.pocketrag.app.worker.IndexingProgress
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchScreen(
+    viewModel: SearchViewModel,
+    onOpenSettings: () -> Unit,
+    onAskAi: (List<IndexedItemEntity>) -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var previewPhoto by remember { mutableStateOf<IndexedItemEntity?>(null) }
+    var previewDocument by remember { mutableStateOf<IndexedItemEntity?>(null) }
+    var importTargetModelName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val photoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshPermissionsAndTriggerSyncIfReady()
+    }
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onSafFolderPicked(uri)
+        }
+    }
+
+    val modelImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val target = importTargetModelName?.let { runCatching { ModelId.valueOf(it) }.getOrNull() }
+        if (uri != null && target != null) {
+            viewModel.importModel(target, uri)
+        }
+        importTargetModelName = null
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshPermissionsAndTriggerSyncIfReady()
+    }
+
+    Scaffold(
+        floatingActionButton = {
+            if (uiState.results.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        onAskAi(uiState.results.take(5).map { it.item })
+                    },
+                    icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                    text = { Text("Ask AI about these results") },
+                )
+            }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            // Unified Material 3 SearchBar header
+            SearchBar(
+                inputField = {
+                    SearchBarDefaults.InputField(
+                        query = uiState.query,
+                        onQueryChange = viewModel::onQueryChange,
+                        onSearch = { viewModel.onSearchSubmit() },
+                        expanded = false,
+                        onExpandedChange = {},
+                        placeholder = {
+                            Text(
+                                text = "Search photos, receipts, PDFs, or ask AI...",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Search, contentDescription = "Search")
+                        },
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (uiState.query.isNotEmpty()) {
+                                    IconButton(onClick = viewModel::clearQuery) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                                IconButton(onClick = onOpenSettings) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                                }
+                            }
+                        },
+                    )
+                },
+                expanded = false,
+                onExpandedChange = {},
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {}
+
+            // Offline status / indexing progress strip
+            StatusStrip(
+                totalIndexedCount = uiState.totalIndexedCount,
+                indexingProgress = uiState.indexingProgress,
+                activeBackend = uiState.activeModelStatus.backend,
+                onPause = viewModel::pauseIndexing,
+                onResume = viewModel::resumeIndexing,
+            )
+
+            // Quick filter chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SearchFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = uiState.activeFilter == filter,
+                        onClick = { viewModel.onFilterSelected(filter) },
+                        label = { Text(filter.label) },
+                    )
+                }
+            }
+
+            if (uiState.errorMessage != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = uiState.errorMessage.orEmpty(),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            if (uiState.isSearching) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = uiState.activeModelStatus.statusMessage ?: "Searching offline index...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else if (uiState.query.isBlank()) {
+                EmptySearchState(
+                    uiState = uiState,
+                    onRequestPhotoPermission = {
+                        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Manifest.permission.READ_MEDIA_IMAGES
+                        } else {
+                            Manifest.permission.READ_EXTERNAL_STORAGE
+                        }
+                        photoPermissionLauncher.launch(perm)
+                    },
+                    onPickDocumentFolder = { safFolderLauncher.launch(null) },
+                    onDownloadModel = viewModel::downloadModel,
+                    onImportModel = { id ->
+                        importTargetModelName = id.name
+                        modelImportLauncher.launch(arrayOf("*/*"))
+                    },
+                    onSuggestionClick = { suggestion -> viewModel.onSearchSubmit(suggestion) },
+                    onRecentItemClick = { item ->
+                        if (item.mediaType == MediaType.DOCUMENT_CHUNK) {
+                            previewDocument = item
+                        } else {
+                            previewPhoto = item
+                        }
+                    },
+                )
+            } else if (uiState.results.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "No matching items found",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Try broader terms or adjust the filter chips above.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                HybridResultsGrid(
+                    query = uiState.query,
+                    photoResults = uiState.photoResults,
+                    documentResults = uiState.documentResults,
+                    onPhotoClick = { previewPhoto = it.item },
+                    onDocumentClick = { previewDocument = it.item },
+                )
+            }
+        }
+    }
+
+    previewPhoto?.let { photo ->
+        PhotoPreviewDialog(
+            item = photo,
+            onDismiss = { previewPhoto = null },
+            onAnalyzeWithAi = { selected -> onAskAi(listOf(selected)) },
+        )
+    }
+
+    previewDocument?.let { doc ->
+        DocumentPreviewDialog(
+            item = doc,
+            query = uiState.query,
+            onDismiss = { previewDocument = null },
+            onAnalyzeWithAi = { selected -> onAskAi(listOf(selected)) },
+        )
+    }
+}
+
+@Composable
+private fun StatusStrip(
+    totalIndexedCount: Int,
+    indexingProgress: IndexingProgress,
+    activeBackend: String?,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 2.dp),
+    ) {
+        if (indexingProgress.isRunning || indexingProgress.isPaused) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (indexingProgress.isPaused) {
+                        "Indexing paused (${indexingProgress.percentage}%)"
+                    } else {
+                        "${indexingProgress.currentStage.ifEmpty { "Indexing" }} • ${indexingProgress.percentage}%"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = if (indexingProgress.isPaused) onResume else onPause,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Icon(
+                        imageVector = if (indexingProgress.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (indexingProgress.isPaused) "Resume" else "Pause")
+                }
+            }
+            if (indexingProgress.totalItems > 0) {
+                LinearProgressIndicator(
+                    progress = { indexingProgress.fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                )
+            }
+        } else {
+            val backendSuffix = activeBackend?.let { " • $it" }.orEmpty()
+            Text(
+                text = "%,d items ready offline%s".format(totalIndexedCount, backendSuffix),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptySearchState(
+    uiState: SearchUiState,
+    onRequestPhotoPermission: () -> Unit,
+    onPickDocumentFolder: () -> Unit,
+    onDownloadModel: (ModelId) -> Unit,
+    onImportModel: (ModelId) -> Unit,
+    onSuggestionClick: (String) -> Unit,
+    onRecentItemClick: (IndexedItemEntity) -> Unit,
+) {
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(1),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalItemSpacing = 16.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (uiState.needsOnboarding) {
+            item {
+                OnboardingCard(
+                    uiState = uiState,
+                    onRequestPhotoPermission = onRequestPhotoPermission,
+                    onPickDocumentFolder = onPickDocumentFolder,
+                    onDownloadModel = onDownloadModel,
+                    onImportModel = onImportModel,
+                )
+            }
+        }
+
+        item {
+            Column {
+                Text(
+                    text = "Try searching for",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SearchUiState.defaultSuggestions.forEach { suggestion ->
+                        SuggestionChip(
+                            onClick = { onSuggestionClick(suggestion) },
+                            label = { Text(suggestion) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.recentItems.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        text = "Recently Indexed",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(uiState.recentItems, key = { it.id }) { item ->
+                            RecentItemCard(item = item, onClick = { onRecentItemClick(item) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingCard(
+    uiState: SearchUiState,
+    onRequestPhotoPermission: () -> Unit,
+    onPickDocumentFolder: () -> Unit,
+    onDownloadModel: (ModelId) -> Unit,
+    onImportModel: (ModelId) -> Unit,
+) {
+    ElevatedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "100% Private & Offline",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Your photos, receipts, and PDFs never leave your phone. Complete these steps to activate instant offline search:",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Step 1: Permissions & Folders
+            OnboardingStepRow(
+                done = uiState.hasPhotoPermission,
+                title = "1. Grant Photo Library access",
+                actionLabel = if (uiState.hasPhotoPermission) "Granted" else "Allow Photos",
+                icon = Icons.Rounded.PhotoLibrary,
+                onClick = onRequestPhotoPermission,
+            )
+            Spacer(Modifier.height(8.dp))
+            OnboardingStepRow(
+                done = uiState.hasSafFolders,
+                title = "2. Pick a Documents folder (PDF / TXT)",
+                actionLabel = if (uiState.hasSafFolders) "Add Folder" else "Choose Folder",
+                icon = Icons.Rounded.FolderOpen,
+                onClick = onPickDocumentFolder,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // Step 3: EmbeddingGemma 2 (Required)
+            val embedderState = uiState.modelStates[ModelId.EMBEDDING_GEMMA_2] ?: ModelFileState.NotDownloaded
+            OnboardingModelRow(
+                title = "3. EmbeddingGemma 2 (~300 MB, Required)",
+                state = embedderState,
+                onDownload = { onDownloadModel(ModelId.EMBEDDING_GEMMA_2) },
+                onImport = { onImportModel(ModelId.EMBEDDING_GEMMA_2) },
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            // Step 4: Gemma 4 E2B (Optional)
+            val ragState = uiState.modelStates[ModelId.GEMMA_4_E2B] ?: ModelFileState.NotDownloaded
+            OnboardingModelRow(
+                title = "4. Gemma 4 E2B (~2.58 GB, Optional AI Q&A)",
+                state = ragState,
+                onDownload = { onDownloadModel(ModelId.GEMMA_4_E2B) },
+                onImport = { onImportModel(ModelId.GEMMA_4_E2B) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnboardingStepRow(
+    done: Boolean,
+    title: String,
+    actionLabel: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (done) Icons.Rounded.CheckCircle else icon,
+            contentDescription = null,
+            tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(onClick = onClick) {
+            Text(actionLabel)
+        }
+    }
+}
+
+@Composable
+private fun OnboardingModelRow(
+    title: String,
+    state: ModelFileState,
+    onDownload: () -> Unit,
+    onImport: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (state is ModelFileState.Ready) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        when (state) {
+            is ModelFileState.Downloading -> {
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Downloading ${FormatUtils.formatBytes(state.bytesDownloaded)} / ${FormatUtils.formatBytes(state.totalBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            is ModelFileState.Importing -> {
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Importing model file...",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            is ModelFileState.Ready -> {
+                Text(
+                    text = "Ready offline (${FormatUtils.formatBytes(state.fileSizeBytes)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            is ModelFileState.Error -> {
+                Text(
+                    text = state.message,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onDownload) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry")
+                    }
+                    OutlinedButton(onClick = onImport) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import .litertlm")
+                    }
+                }
+            }
+
+            ModelFileState.NotDownloaded -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onDownload) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Download")
+                    }
+                    OutlinedButton(onClick = onImport) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentItemCard(
+    item: IndexedItemEntity,
+    onClick: () -> Unit,
+) {
+    ElevatedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.width(136.dp),
+    ) {
+        if (item.mediaType == MediaType.DOCUMENT_CHUNK) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = item.pageNumber?.let { "Page $it" } ?: item.folderBucket,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp),
+            ) {
+                AsyncImage(
+                    model = item.sourceUri,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))),
+                        )
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = FormatUtils.formatShortDate(item.timestamp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HybridResultsGrid(
+    query: String,
+    photoResults: List<SearchResult>,
+    documentResults: List<SearchResult>,
+    onPhotoClick: (SearchResult) -> Unit,
+    onDocumentClick: (SearchResult) -> Unit,
+) {
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(minSize = 152.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalItemSpacing = 10.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (photoResults.isNotEmpty()) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    text = "Photos & Screenshots (${photoResults.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            items(photoResults, key = { "photo_${it.item.id}" }) { result ->
+                PhotoResultTile(result = result, onClick = { onPhotoClick(result) })
+            }
+        }
+
+        if (documentResults.isNotEmpty()) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    text = "Documents (${documentResults.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
+            items(
+                items = documentResults,
+                key = { "doc_${it.item.id}" },
+                span = { StaggeredGridItemSpan.FullLine },
+            ) { result ->
+                DocumentResultCard(
+                    result = result,
+                    query = query,
+                    onClick = { onDocumentClick(result) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoResultTile(
+    result: SearchResult,
+    onClick: () -> Unit,
+) {
+    val item = result.item
+    val aspect = if (item.mediaType == MediaType.SCREENSHOT_OCR) 0.78f else 1.0f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspect)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        AsyncImage(
+            model = item.sourceUri,
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Subtle gradient + date & OCR badge overlay
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))),
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = FormatUtils.formatShortDate(item.timestamp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                )
+                Text(
+                    text = FormatUtils.formatScorePercent(result.score),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (item.mediaType == MediaType.SCREENSHOT_OCR) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = "OCR",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentResultCard(
+    result: SearchResult,
+    query: String,
+    onClick: () -> Unit,
+) {
+    val item = result.item
+    ElevatedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                item.pageNumber?.let { page ->
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = "p. $page",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = FormatUtils.formatScorePercent(result.score),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = FormatUtils.highlightSnippet(
+                    snippet = item.contentSnippet,
+                    query = query,
+                    highlightBg = MaterialTheme.colorScheme.primaryContainer,
+                    highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
