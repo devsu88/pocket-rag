@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -183,6 +184,7 @@ fun SearchScreen(
                 },
                 expanded = false,
                 onExpandedChange = {},
+                windowInsets = WindowInsets(0),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -566,6 +568,7 @@ private fun OnboardingStepRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(8.dp))
         OutlinedButton(onClick = onClick) {
             Text(actionLabel)
         }
