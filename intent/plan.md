@@ -1,7 +1,7 @@
 # Implementation Plan: PocketRAG (from intent/intent.md & intent/spec.md)
 
 - **Date:** 2026-11-29
-- **Status:** Draft (awaiting Plan Mode sign-off before Build begins)
+- **Status:** Approved (2026-11-29 — proceeding to Build)
 
 ## Order of Work & Files That Change
 
@@ -10,14 +10,15 @@
   - `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml`, `gradle/wrapper/*`, `gradlew`, `Makefile`
   - `app/build.gradle.kts`, `app/proguard-rules.pro`
   - `app/src/main/AndroidManifest.xml` (`android:largeHeap="true"`, `libvndksupport.so`, `libOpenCL.so`, media/network permissions, Hilt WorkManager provider override)
-- **Verify LiteRT-LM 0.19.1 API:**
-  - Resolve `com.google.ai.edge.litertlm:litertlm-android:0.19.1` via Gradle and inspect exact class/method signatures (`EmbeddingEngine`, `EmbeddingEngineConfig`, `InputData`, `Engine`, `EngineConfig`, `Conversation`, `ConversationConfig`, `Contents`, `Content`, `Backend`) with `javap` before writing AI wrappers.
+- **Verify LiteRT-LM 0.20.0 API:**
+  - Verified `com.google.ai.edge.litertlm:litertlm-android:0.20.0` exact class/method signatures (`EmbeddingEngine`, `EmbeddingEngineConfig`, `EmbeddingOptions`, `EmbeddingResponse`, `InputData`, `Engine`, `EngineConfig`, `Conversation`, `ConversationConfig`, `Contents`, `Content`, `Backend`, `SamplerConfig`, `LogSeverity`) via `javap` before writing wrappers.
 - **Core App & DI:**
   - `app/src/main/java/com/pocketrag/app/PocketRagApplication.kt` (`@HiltAndroidApp`, `Configuration.Provider` for `HiltWorkerFactory`, `onTrimMemory` hook calling `ModelManager.unloadAll()`)
   - `app/src/main/java/com/pocketrag/app/di/DatabaseModule.kt`
   - `app/src/main/java/com/pocketrag/app/di/DataStoreModule.kt`
   - `app/src/main/java/com/pocketrag/app/di/AiModule.kt`
 - **Persistence & Preferences:**
+  - `app/src/main/java/com/pocketrag/app/domain/model/EmbeddingDimension.kt`
   - `app/src/main/java/com/pocketrag/app/data/local/entity/MediaType.kt`
   - `app/src/main/java/com/pocketrag/app/data/local/entity/IndexedItemEntity.kt`
   - `app/src/main/java/com/pocketrag/app/data/local/converter/VectorConverters.kt` (`FloatArray <-> ByteArray` via little-endian `ByteBuffer`)
@@ -29,7 +30,8 @@
 
 ### Step 2: `ModelManager` (RAM Orchestration) & `MultimodalEmbedder`
 - `app/src/main/java/com/pocketrag/app/ai/ModelSpec.kt` (registry for `EmbeddingGemma 2` & `Gemma 4 E2B`, file paths, expected sizes, download URLs)
-- `app/src/main/java/com/pocketrag/app/ai/ModelDownloadManager.kt` (resumable/atomic `.part` HTTPS download + SAF `.litertlm` file import + SHA-256 / integrity check + deletion)
+- `app/src/main/java/com/pocketrag/app/ai/LiteRtEngineHandles.kt` (testable LiteRT-LM 0.20.0 engine abstractions & factory)
+- `app/src/main/java/com/pocketrag/app/ai/ModelDownloadManager.kt` (atomic `.part` HTTPS download with strict `huggingface.co` host check + SAF `.litertlm` file import + SHA-256 / integrity check + deletion)
 - `app/src/main/java/com/pocketrag/app/ai/ModelManager.kt` (`Mutex`-guarded mutual exclusion: closes Embedder before loading Generator and vice versa; GPU -> CPU automatic fallback; deterministic `close()`)
 - `app/src/main/java/com/pocketrag/app/ai/MultimodalEmbedder.kt` (asymmetric prompt formatting, image downscaling <= 512px, Matryoshka truncation + L2 normalization via `VectorMath`)
 
@@ -46,18 +48,18 @@
 - `app/src/main/java/com/pocketrag/app/ai/RagQaService.kt` (unloads embedder via `ModelManager`, loads Gemma 4 E2B, sends text chunks + downscaled image thumbnails, streams `Flow<RagStreamEvent>`, closes conversation deterministically)
 
 ### Step 5: Jetpack Compose Material 3 UI & ViewModels
-- **Theme & Navigation:**
+- **Theme, Common & Navigation:**
   - `app/src/main/java/com/pocketrag/app/ui/theme/Color.kt`, `Type.kt`, `Theme.kt` (Material 3 Dynamic Color + Light/Dark)
+  - `app/src/main/java/com/pocketrag/app/ui/common/FormatUtils.kt` (bytes/date/score formatting, SAF folder name resolution, snippet term highlighting, share/open intents)
   - `app/src/main/java/com/pocketrag/app/MainActivity.kt` & `ui/navigation/PocketRagNavHost.kt`
 - **Search Feature:**
   - `app/src/main/java/com/pocketrag/app/ui/search/SearchUiState.kt`, `SearchViewModel.kt`
   - `app/src/main/java/com/pocketrag/app/ui/search/SearchScreen.kt` (SearchBar, status/progress strip with Pause/Resume, FilterChips, `EmptySearchState` onboarding + SuggestionChips + Recently Indexed, Hybrid Results grid/list, contextual Ask AI FAB)
-  - `app/src/main/java/com/pocketrag/app/ui/search/PhotoPreviewDialog.kt` (full-screen Coil preview + Share, Open Original, Analyze with AI)
-  - `app/src/main/java/com/pocketrag/app/ui/search/DocumentPreviewDialog.kt` (page badge, snippet highlight, Open Original via SAF URI)
+  - `app/src/main/java/com/pocketrag/app/ui/search/PhotoPreviewDialog.kt` (contains both `PhotoPreviewDialog` and `DocumentPreviewDialog`: full-screen Coil preview + Share, Open Original, Analyze with AI; document page badge, highlighted snippet, Open Original)
 - **RAG Assistant Feature:**
-  - `app/src/main/java/com/pocketrag/app/ui/rag/RagUiState.kt`, `RagViewModel.kt`, `RagAssistantBottomSheet.kt` (editable Top-5 attachment chips, streaming output, clickable `[Doc N]` / `[Photo N]` citations)
+  - `app/src/main/java/com/pocketrag/app/ui/rag/RagViewModel.kt` (includes `RagUiState`), `RagAssistantBottomSheet.kt` (editable Top-5 attachment chips, streaming output, clickable `[Doc N]` / `[Photo N]` citations)
 - **Settings Feature:**
-  - `app/src/main/java/com/pocketrag/app/ui/settings/SettingsUiState.kt`, `SettingsViewModel.kt`, `SettingsScreen.kt` (Model cards w/ download/import/delete, Index & Storage Dashboard, MediaStore buckets & SAF folders, Matryoshka `SegmentedButton` w/ confirmation dialog, battery/OCR switches)
+  - `app/src/main/java/com/pocketrag/app/ui/settings/SettingsViewModel.kt` (includes `SettingsUiState`), `SettingsScreen.kt` (Model cards w/ download/import/delete, Index & Storage Dashboard, MediaStore buckets & SAF folders, Matryoshka `SegmentedButton` w/ confirmation dialog, battery/OCR switches)
 
 ## Risks & Mitigations
 1. **Kotlin compiler version compatibility with `litertlm-android:0.19.1`:** Newer AARs may emit Kotlin 2.2/2.3 metadata. Mitigation: check metadata during Step 1 Gradle sync and pin matching Kotlin/KSP/Compose versions cleanly.

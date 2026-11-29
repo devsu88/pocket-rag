@@ -2,14 +2,14 @@
 
 - **Derived from:** [intent/intent.md](intent.md)
 - **Date:** 2026-11-29
-- **Status:** Draft (awaiting Stage 2 sign-off & resolution of Flagged Concerns)
+- **Status:** Approved (2026-11-29 — all 4 Flagged Concerns resolved by Product Owner)
 - **Policies applied:** `.claude/skills/on-device-ai-ram-policy/SKILL.md`, `.claude/skills/android-privacy-offline-policy/SKILL.md`
 
 ---
 
 ## 1. Architecture Overview
 
-PocketRAG follows **MVVM + Clean Architecture** with **Hilt** dependency injection, Kotlin Coroutines/Flow, Jetpack Compose (Material 3), Room, DataStore Preferences, Coil, ML Kit Text Recognition, WorkManager, and **Google AI Edge LiteRT-LM** (`com.google.ai.edge.litertlm:litertlm-android:0.19.1`).
+PocketRAG follows **MVVM + Clean Architecture** with **Hilt** dependency injection, Kotlin Coroutines/Flow, Jetpack Compose (Material 3), Room, DataStore Preferences, Coil, ML Kit Text Recognition, WorkManager, and **Google AI Edge LiteRT-LM** (`com.google.ai.edge.litertlm:litertlm-android:0.20.0`).
 
 ```mermaid
 flowchart TB
@@ -54,8 +54,8 @@ flowchart TB
 
 ## 2. AI Runtime & Backend Specification
 
-### 2.1 Verified LiteRT-LM Kotlin SDK (`litertlm-android:0.19.1`)
-Hosted on Google Maven (`google()`). Verified against official Google AI Edge documentation (`developers.google.com/edge/litert-lm/embedding_models` & `developers.google.com/edge/litert-lm/android`); exact bytecode signatures will be double-checked via `javap` on the resolved AAR during Build Step 1 before writing wrappers.
+### 2.1 Verified LiteRT-LM Kotlin SDK (`litertlm-android:0.20.0`)
+Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-android-0.20.0.aar` bytecode (compiled with Kotlin `2.4.0` metadata; project uses Kotlin `2.4.21` + AGP `9.5.3` + Gradle `9.9.3`).
 
 - **Required `AndroidManifest.xml` declarations:**
   - `android:largeHeap="true"` on `<application>`
@@ -179,22 +179,18 @@ Hosted on Google Maven (`google()`). Verified against official Google AI Edge do
 
 ---
 
-## 4. Flagged Areas of Concern (Require Product Owner Resolution Before Build)
+## 4. Flagged Areas of Concern (Resolved — 2026-11-29)
 
-Per Stage 2 of the AI-Native SDLC Playbook, the following technical/policy tensions were identified during design and must be resolved before implementation starts:
+All four concerns were reviewed and approved by the Product Owner before Build:
 
-1. **[CONCERN-1] EmbeddingGemma 2 Document Indexing Prefix Discrepancy:**
-   - The initial spec requests `"title: $title | text: $content"` (EmbeddingGemma v1 format), whereas official Google AI Edge EmbeddingGemma 2 documentation (`developers.google.com/edge/litert-lm/embedding_models`) specifies `"task: search result | text: ..."` (with `"task: search query | text: ..."` for queries).
-   - **Recommendation:** Use `"task: search result | title: $title | text: $content"` or official `"task: search result | text: $title\n$content"` for optimal EmbeddingGemma 2 retrieval quality — or strictly keep `"title: $title | text: $content"` if preferred.
+1. **[CONCERN-1 — RESOLVED] EmbeddingGemma 2 Document Indexing Prefix:**
+   - **Decision:** Use official EmbeddingGemma 2 prefix format: `"task: search result | title: $title | text: $content"` (and `"task: search query | text: $query"` for search queries).
 
-2. **[CONCERN-2] Model Download Source & Hugging Face License Gating:**
-   - `litert-community/embeddinggemma-2-text-vision-440m-litert-lm` (Apache 2.0) and `litert-community/gemma-4-E2B-it-litert-lm` (Gemma Terms of Use) are hosted on Hugging Face. Gated Gemma repositories return HTTP 401/403 without a user Hugging Face access token.
-   - **Recommendation:** Support BOTH (a) direct HTTPS download from configurable Hugging Face URLs with an optional user-provided HF token stored privately in DataStore (never logged), AND (b) offline `.litertlm` file import via Android SAF (`ACTION_OPEN_DOCUMENT`) so the app works 100% air-gapped.
+2. **[CONCERN-2 — RESOLVED] Model Download Source & Hugging Face License Gating:**
+   - **Decision:** Support both direct Hugging Face HTTPS downloads (with optional user-supplied HF token stored privately in DataStore, never logged) AND offline local `.litertlm` file import via SAF (`ACTION_OPEN_DOCUMENT`).
 
-3. **[CONCERN-3] PDF Text Extraction Strategy:**
-   - Pure `PdfRenderer` + ML Kit OCR handles both digital and scanned PDFs uniformly with zero extra libraries, at the cost of slower indexing (~300–600 ms/page). Adding `com.tom-roush:pdfbox-android` gives instant text extraction on digital PDFs (<15 ms/page) with automatic `PdfRenderer` + ML Kit OCR fallback on image-only/scanned pages, at ~6 MB APK overhead.
-   - **Recommendation:** Hybrid (`pdfbox-android` fast native text extraction + automatic `PdfRenderer` + ML Kit OCR fallback for scanned/empty pages).
+3. **[CONCERN-3 — RESOLVED] PDF Text Extraction Strategy:**
+   - **Decision:** Hybrid extraction — use `com.tom-roush:pdfbox-android` for fast native text extraction per page, automatically falling back to `PdfRenderer` + Google ML Kit OCR on scanned/image-only pages with sparse text.
 
-4. **[CONCERN-4] Minimum Android SDK (`minSdk`):**
-   - `READ_MEDIA_IMAGES` and Photo Picker/Material You are standard on Android 13+ (API 33), while many 8 GB RAM devices still run Android 11–12 (API 30–32).
-   - **Recommendation:** `minSdk = 28` (or `26`), `targetSdk = 35` / `compileSdk = 36` (matching local Android SDK), handling `READ_MEDIA_IMAGES` on API 33+ and `READ_EXTERNAL_STORAGE` on API <= 32 seamlessly.
+4. **[CONCERN-4 — RESOLVED] Minimum Android SDK (`minSdk`):**
+   - **Decision:** `minSdk = 28` (handling `READ_MEDIA_IMAGES` on API 33+ and `READ_EXTERNAL_STORAGE` on API <= 32 seamlessly).
