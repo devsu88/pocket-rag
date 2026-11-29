@@ -12,6 +12,11 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Background foreground indexing & status alert notifications -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".PocketRagApplication"
         android:allowBackup="false"
@@ -40,6 +45,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- WorkManager Foreground Service declaration for Android 14+ dataSync type -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- Notification action receiver for Pause / Resume background indexing -->
+        <receiver
+            android:name=".worker.IndexingActionReceiver"
+            android:exported="false" />
 
         <!-- Disable default WorkManager initializer so HiltWorkerFactory is used -->
         <provider

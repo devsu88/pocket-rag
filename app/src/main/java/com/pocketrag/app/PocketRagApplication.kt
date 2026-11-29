@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.pocketrag.app.ai.ModelManager
+import com.pocketrag.app.worker.IndexingNotificationManager
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,15 @@ class PocketRagApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var modelManager: ModelManager
 
+    @Inject
+    lateinit var notificationManager: IndexingNotificationManager
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        notificationManager.ensureChannels()
+    }
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()

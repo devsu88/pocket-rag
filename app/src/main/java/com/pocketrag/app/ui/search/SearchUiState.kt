@@ -33,6 +33,7 @@ data class SearchUiState(
     val modelStates: Map<ModelId, ModelFileState> = emptyMap(),
     val activeModelStatus: ActiveModelStatus = ActiveModelStatus(),
     val hasPhotoPermission: Boolean = false,
+    val hasNotificationPermission: Boolean = false,
     val hasSafFolders: Boolean = false,
     val errorMessage: String? = null,
 ) {

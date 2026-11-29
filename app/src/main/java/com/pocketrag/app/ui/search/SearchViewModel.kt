@@ -13,7 +13,7 @@ import com.pocketrag.app.ai.MultimodalEmbedder
 import com.pocketrag.app.data.preferences.PreferencesRepository
 import com.pocketrag.app.data.repository.VectorStoreRepository
 import com.pocketrag.app.ingestion.DocumentAndMediaExtractor
-import com.pocketrag.app.worker.IndexingProgressRepository
+import com.pocketrag.app.worker.IndexingNotificationManager
 import com.pocketrag.app.worker.IndexingScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,12 +37,15 @@ class SearchViewModel @Inject constructor(
     private val modelDownloadManager: ModelDownloadManager,
     private val modelManager: ModelManager,
     private val extractor: DocumentAndMediaExtractor,
-    private val indexingProgressRepository: IndexingProgressRepository,
     private val indexingScheduler: IndexingScheduler,
+    private val notificationManager: IndexingNotificationManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SearchUiState(hasPhotoPermission = extractor.hasPhotoPermission()),
+        SearchUiState(
+            hasPhotoPermission = extractor.hasPhotoPermission(),
+            hasNotificationPermission = notificationManager.hasNotificationPermission(),
+        ),
     )
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
@@ -57,7 +60,7 @@ class SearchViewModel @Inject constructor(
             combine(
                 vectorStore.observeTotalCount(),
                 vectorStore.observeRecent(limit = 10),
-                indexingProgressRepository.progress,
+                indexingScheduler.observeProgress(),
                 modelDownloadManager.modelStates,
                 preferencesRepository.preferencesFlow,
             ) { totalCount, recent, progress, modelStates, prefs ->
@@ -68,6 +71,7 @@ class SearchViewModel @Inject constructor(
                         indexingProgress = progress,
                         modelStates = modelStates,
                         hasPhotoPermission = extractor.hasPhotoPermission(),
+                        hasNotificationPermission = notificationManager.hasNotificationPermission(),
                         hasSafFolders = prefs.safFolderUris.isNotEmpty(),
                     )
                 }
@@ -83,7 +87,13 @@ class SearchViewModel @Inject constructor(
 
     fun refreshPermissionsAndTriggerSyncIfReady() {
         val hasPerm = extractor.hasPhotoPermission()
-        _uiState.update { it.copy(hasPhotoPermission = hasPerm) }
+        val hasNotifPerm = notificationManager.hasNotificationPermission()
+        _uiState.update {
+            it.copy(
+                hasPhotoPermission = hasPerm,
+                hasNotificationPermission = hasNotifPerm,
+            )
+        }
         modelDownloadManager.refreshStates()
         viewModelScope.launch {
             if (modelDownloadManager.isModelReady(ModelId.EMBEDDING_GEMMA_2) &&

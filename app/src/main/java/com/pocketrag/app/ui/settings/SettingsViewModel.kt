@@ -16,8 +16,8 @@ import com.pocketrag.app.data.repository.VectorStoreRepository
 import com.pocketrag.app.domain.model.EmbeddingDimension
 import com.pocketrag.app.ingestion.DocumentAndMediaExtractor
 import com.pocketrag.app.ingestion.MediaBucketInfo
+import com.pocketrag.app.worker.IndexingNotificationManager
 import com.pocketrag.app.worker.IndexingProgress
-import com.pocketrag.app.worker.IndexingProgressRepository
 import com.pocketrag.app.worker.IndexingScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,6 +36,7 @@ data class SettingsUiState(
     val availableBuckets: List<MediaBucketInfo> = emptyList(),
     val indexingProgress: IndexingProgress = IndexingProgress(),
     val hasPhotoPermission: Boolean = false,
+    val hasNotificationPermission: Boolean = false,
 )
 
 @HiltViewModel
@@ -47,7 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val modelManager: ModelManager,
     private val extractor: DocumentAndMediaExtractor,
     private val indexingScheduler: IndexingScheduler,
-    private val indexingProgressRepository: IndexingProgressRepository,
+    private val notificationManager: IndexingNotificationManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -59,7 +60,7 @@ class SettingsViewModel @Inject constructor(
                 preferencesRepository.preferencesFlow,
                 vectorStore.observeStats(),
                 modelDownloadManager.modelStates,
-                indexingProgressRepository.progress,
+                indexingScheduler.observeProgress(),
             ) { prefs, stats, models, progress ->
                 _uiState.update { current ->
                     current.copy(
@@ -68,11 +69,18 @@ class SettingsViewModel @Inject constructor(
                         modelStates = models,
                         indexingProgress = progress,
                         hasPhotoPermission = extractor.hasPhotoPermission(),
+                        hasNotificationPermission = notificationManager.hasNotificationPermission(),
                     )
                 }
             }.collect {}
         }
         refreshBuckets()
+    }
+
+    fun refreshNotificationPermission() {
+        _uiState.update {
+            it.copy(hasNotificationPermission = notificationManager.hasNotificationPermission())
+        }
     }
 
     fun refreshBuckets() {

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -104,6 +105,12 @@ fun SearchScreen(
     var importTargetModelName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val photoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshPermissionsAndTriggerSyncIfReady()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
         viewModel.refreshPermissionsAndTriggerSyncIfReady()
@@ -261,6 +268,11 @@ fun SearchScreen(
                         }
                         photoPermissionLauncher.launch(perm)
                     },
+                    onRequestNotificationPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
                     onPickDocumentFolder = { safFolderLauncher.launch(null) },
                     onDownloadModel = viewModel::downloadModel,
                     onImportModel = { id ->
@@ -399,6 +411,7 @@ private fun StatusStrip(
 private fun EmptySearchState(
     uiState: SearchUiState,
     onRequestPhotoPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onPickDocumentFolder: () -> Unit,
     onDownloadModel: (ModelId) -> Unit,
     onImportModel: (ModelId) -> Unit,
@@ -416,6 +429,7 @@ private fun EmptySearchState(
                 OnboardingCard(
                     uiState = uiState,
                     onRequestPhotoPermission = onRequestPhotoPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
                     onPickDocumentFolder = onPickDocumentFolder,
                     onDownloadModel = onDownloadModel,
                     onImportModel = onImportModel,
@@ -469,6 +483,7 @@ private fun EmptySearchState(
 private fun OnboardingCard(
     uiState: SearchUiState,
     onRequestPhotoPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onPickDocumentFolder: () -> Unit,
     onDownloadModel: (ModelId) -> Unit,
     onImportModel: (ModelId) -> Unit,
@@ -518,6 +533,17 @@ private fun OnboardingCard(
                 icon = Icons.Rounded.FolderOpen,
                 onClick = onPickDocumentFolder,
             )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Spacer(Modifier.height(8.dp))
+                OnboardingStepRow(
+                    done = uiState.hasNotificationPermission,
+                    title = "Background indexing alerts",
+                    actionLabel = if (uiState.hasNotificationPermission) "Enabled" else "Allow Alerts",
+                    icon = Icons.Rounded.Notifications,
+                    onClick = onRequestNotificationPermission,
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
 

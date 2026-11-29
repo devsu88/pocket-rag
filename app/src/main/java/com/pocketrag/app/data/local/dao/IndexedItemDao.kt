@@ -8,6 +8,11 @@ import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import kotlinx.coroutines.flow.Flow
 
+data class SourceTimestampRow(
+    val sourceUri: String,
+    val latestTimestamp: Long,
+)
+
 @Dao
 interface IndexedItemDao {
 
@@ -31,6 +36,9 @@ interface IndexedItemDao {
 
     @Query("SELECT DISTINCT sourceUri FROM indexed_items")
     suspend fun getAllSourceUris(): List<String>
+
+    @Query("SELECT sourceUri, MAX(timestamp) AS latestTimestamp FROM indexed_items WHERE embeddingDim = :embeddingDim GROUP BY sourceUri")
+    suspend fun getSourceTimestampsByDimension(embeddingDim: Int): List<SourceTimestampRow>
 
     @Query("SELECT MAX(timestamp) FROM indexed_items WHERE sourceUri = :sourceUri AND embeddingDim = :embeddingDim")
     suspend fun getLatestTimestampForUri(sourceUri: String, embeddingDim: Int): Long?

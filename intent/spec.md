@@ -130,13 +130,17 @@ Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-andr
   - Filter by `score > 0.35f` (configurable threshold), sort descending, return Top-K (`SearchResult` wrapping item + similarity score).
 - **Dashboard Metrics:** Total counts by `MediaType`, DB file size on disk (`context.getDatabasePath("pocketrag.db").length()`), and `clearAll()`.
 
-### 2.6 `IndexingWorker` (WorkManager) & `RagQaService` (Gemma 4 E2B)
-- **`IndexingWorker` (`HiltWorker`):**
-  - Runs as a unique work chain (`ExistingWorkPolicy.KEEP` / `REPLACE` on re-index).
+### 2.6 `IndexingWorker` (WorkManager Foreground Service), Notifications & `RagQaService`
+- **`IndexingWorker` (`HiltWorker` + `dataSync` Foreground Service):**
+  - Promotes itself via `setForeground(ForegroundInfo(..., FOREGROUND_SERVICE_TYPE_DATA_SYNC))` so background indexing continues reliably even when the user closes or swipes away the app.
+  - Persists each indexed item durably into Room immediately upon embedding completion (preventing loss of already-processed items on pause, app closure, or OS process death). Full re-index clears the DB once prior to enqueueing rather than inside worker retries, guaranteeing resumability.
   - Respects user preferences via WorkManager `Constraints` (`setRequiresBatteryNotLow(true)`, optional `setRequiresCharging(prefs.indexOnlyWhileCharging)`).
   - Phase 1 (Prune): Verify every stored `sourceUri` still resolves on disk/SAF; delete stale records.
-  - Phase 2 (Delta discovery): Compare discovered URIs & timestamps against existing DB records to skip unchanged items (unless full re-index requested).
-  - Phase 3 (Batched indexing): Process **10 items per batch**, extracting media/text, embedding via `MultimodalEmbedder`, inserting into Room, and updating progress (`IndexingProgressRepository` exposing `StateFlow<IndexingState>` + WorkManager `setProgress`) with cooperative Pause/Resume cancellation support.
+  - Phase 2 (Delta discovery): Compare discovered URIs & timestamps against existing DB records to skip unchanged items automatically.
+  - Phase 3 (Batched progress & WorkManager sync): Process items in 10-item reporting windows, emitting both WorkManager `setProgress` (surviving app restarts) and `IndexingProgressRepository` `StateFlow`.
+- **Notification System (`IndexingNotificationManager` + `IndexingActionReceiver`):**
+  - Channel 1 (`pocketrag_indexing_progress`, low importance): Ongoing progress notification with percentage bar and **Pause** action button; never exposes filenames or user content.
+  - Channel 2 (`pocketrag_indexing_alerts`, default importance): Completion, Paused (with **Resume** action), and Interrupted (with **Retry** action) alert notifications. Requests `POST_NOTIFICATIONS` at runtime on Android 13+.
 - **`RagQaService`:**
   - Input: user question + selected Top-K context items (text chunks + downscaled image thumbnails <= 512px).
   - Builds a structured prompt assigning stable citation IDs (`[Doc 1]`, `[Photo 2]`, etc.) and instructing Gemma 4 E2B to cite sources inline using those exact tags and remain grounded strictly in the provided local context.

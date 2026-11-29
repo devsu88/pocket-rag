@@ -51,6 +51,16 @@ class VectorStoreRepository @Inject constructor(
         return existingTimestamp != null && existingTimestamp >= timestamp
     }
 
+    /**
+     * Loads all indexed URI -> latestTimestamp entries for [embeddingDim] in a single SQL query
+     * so delta discovery over thousands of photos completes in milliseconds.
+     */
+    suspend fun getIndexedTimestampsMap(embeddingDim: Int): Map<String, Long> =
+        withContext(Dispatchers.IO) {
+            dao.getSourceTimestampsByDimension(embeddingDim)
+                .associate { it.sourceUri to it.latestTimestamp }
+        }
+
     suspend fun deleteBySourceUri(sourceUri: String) {
         dao.deleteBySourceUri(sourceUri)
     }
@@ -77,6 +87,8 @@ class VectorStoreRepository @Inject constructor(
     fun observeRecent(limit: Int = 12): Flow<List<IndexedItemEntity>> = dao.observeRecent(limit)
 
     fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
+
+    suspend fun getTotalCount(): Int = dao.getTotalCount()
 
     fun observeStats(): Flow<IndexStats> = combine(
         dao.observeTotalCount(),
