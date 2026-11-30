@@ -29,9 +29,10 @@
   - `app/src/main/java/com/pocketrag/app/data/repository/VectorStoreRepository.kt` (`searchTopK`, pruning, stats, DB size)
 
 ### Step 2: `ModelManager` (RAM Orchestration) & `MultimodalEmbedder`
-- `app/src/main/java/com/pocketrag/app/ai/ModelSpec.kt` (registry for `EmbeddingGemma 2` & `Gemma 4 E2B`, file paths, expected sizes, download URLs)
+- `app/src/main/java/com/pocketrag/app/ai/ModelSpec.kt` (registry for `EmbeddingGemma 2` & `Gemma 4 E2B`, file paths, expected sizes, download URLs, `ModelStorageLocation`, shared folder constants `Downloads/LiteRT-LM`)
+- `app/src/main/java/com/pocketrag/app/ai/SharedModelResolver.kt` (pure, unit-tested resolver prioritizing `Downloads/LiteRT-LM` with canonical + case-insensitive alias matching before app-private fallback)
 - `app/src/main/java/com/pocketrag/app/ai/LiteRtEngineHandles.kt` (testable LiteRT-LM 0.20.0 engine abstractions & factory)
-- `app/src/main/java/com/pocketrag/app/ai/ModelDownloadManager.kt` (atomic `.part` HTTPS download with strict `huggingface.co` host check + SAF `.litertlm` file import + SHA-256 / integrity check + deletion)
+- `app/src/main/java/com/pocketrag/app/ai/ModelDownloadManager.kt` (shared `Downloads/LiteRT-LM` downloads via direct File or `MediaStore.Downloads` `IS_PENDING`, optional zero-copy `MANAGE_EXTERNAL_STORAGE` auto-discovery, SAF `.litertlm` import, one-tap move private -> shared, SHA-256 / integrity check, deletion)
 - `app/src/main/java/com/pocketrag/app/ai/ModelManager.kt` (`Mutex`-guarded mutual exclusion: closes Embedder before loading Generator and vice versa; GPU -> CPU automatic fallback; deterministic `close()`)
 - `app/src/main/java/com/pocketrag/app/ai/MultimodalEmbedder.kt` (asymmetric prompt formatting, image downscaling <= 512px, Matryoshka truncation + L2 normalization via `VectorMath`)
 

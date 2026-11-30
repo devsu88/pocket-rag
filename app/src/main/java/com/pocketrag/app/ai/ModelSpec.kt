@@ -7,12 +7,23 @@ enum class ModelId {
     GEMMA_4_E2B,
 }
 
+enum class ModelStorageLocation {
+    SHARED_DOWNLOADS,
+    APP_PRIVATE,
+}
+
+object SharedModelFolder {
+    const val SUBDIRECTORY = "LiteRT-LM"
+    const val DISPLAY_PATH = "Downloads/LiteRT-LM"
+}
+
 data class ModelSpec(
     val id: ModelId,
     val displayName: String,
     val shortName: String,
     val description: String,
     val fileName: String,
+    val fileNamePrefixes: List<String>,
     val approxSizeBytes: Long,
     val defaultDownloadUrl: String,
     val requiredForSearch: Boolean,
@@ -36,6 +47,7 @@ object ModelRegistry {
         shortName = "EmbeddingGemma 2",
         description = "Multimodal 440M embedder projecting photos and documents into a shared 768d Matryoshka vector space.",
         fileName = "embeddinggemma-2-text-vision-440m.litertlm",
+        fileNamePrefixes = listOf("embeddinggemma-2", "embeddinggemma2"),
         approxSizeBytes = 300L * 1024L * 1024L,
         defaultDownloadUrl = "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm",
         requiredForSearch = true,
@@ -48,6 +60,7 @@ object ModelRegistry {
         shortName = "Gemma 4 E2B",
         description = "Optional on-demand multimodal VLM for answering complex questions and summarizing retrieved photos and PDFs.",
         fileName = "gemma-4-E2B-it.litertlm",
+        fileNamePrefixes = listOf("gemma-4-e2b", "gemma4-e2b"),
         approxSizeBytes = 2_770_253_906L,
         defaultDownloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
         requiredForSearch = false,
@@ -73,6 +86,9 @@ sealed interface ModelFileState {
     ) : ModelFileState
 
     data class Importing(val progress: Float) : ModelFileState
-    data class Ready(val fileSizeBytes: Long) : ModelFileState
+    data class Ready(
+        val fileSizeBytes: Long,
+        val location: ModelStorageLocation = ModelStorageLocation.APP_PRIVATE,
+    ) : ModelFileState
     data class Error(val message: String) : ModelFileState
 }

@@ -9,6 +9,7 @@ import com.pocketrag.app.ai.ModelDownloadManager
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
 import com.pocketrag.app.ai.ModelManager
+import com.pocketrag.app.ai.SharedModelFolder
 import com.pocketrag.app.data.preferences.PreferencesRepository
 import com.pocketrag.app.data.preferences.UserPreferences
 import com.pocketrag.app.data.repository.IndexStats
@@ -37,6 +38,8 @@ data class SettingsUiState(
     val indexingProgress: IndexingProgress = IndexingProgress(),
     val hasPhotoPermission: Boolean = false,
     val hasNotificationPermission: Boolean = false,
+    val hasSharedFolderDirectAccess: Boolean = false,
+    val sharedFolderDisplayPath: String = SharedModelFolder.DISPLAY_PATH,
 )
 
 @HiltViewModel
@@ -70,6 +73,7 @@ class SettingsViewModel @Inject constructor(
                         indexingProgress = progress,
                         hasPhotoPermission = extractor.hasPhotoPermission(),
                         hasNotificationPermission = notificationManager.hasNotificationPermission(),
+                        hasSharedFolderDirectAccess = modelDownloadManager.hasSharedFolderDirectAccess(),
                     )
                 }
             }.collect {}
@@ -80,6 +84,35 @@ class SettingsViewModel @Inject constructor(
     fun refreshNotificationPermission() {
         _uiState.update {
             it.copy(hasNotificationPermission = notificationManager.hasNotificationPermission())
+        }
+    }
+
+    fun refreshSharedFolderState() {
+        val wasEmbedderReady = _uiState.value.modelStates[ModelId.EMBEDDING_GEMMA_2] is ModelFileState.Ready
+        modelDownloadManager.refreshStates()
+        val isEmbedderNowReady = modelDownloadManager.isModelReady(ModelId.EMBEDDING_GEMMA_2)
+        _uiState.update {
+            it.copy(
+                hasPhotoPermission = extractor.hasPhotoPermission(),
+                hasNotificationPermission = notificationManager.hasNotificationPermission(),
+                hasSharedFolderDirectAccess = modelDownloadManager.hasSharedFolderDirectAccess(),
+            )
+        }
+        if (!wasEmbedderReady && isEmbedderNowReady) {
+            viewModelScope.launch {
+                val hasMediaOrDocs = extractor.hasPhotoPermission() ||
+                    preferencesRepository.getSnapshot().safFolderUris.isNotEmpty()
+                if (hasMediaOrDocs) {
+                    indexingScheduler.enqueueIndexing(forceReindex = false)
+                }
+            }
+        }
+    }
+
+    fun moveModelToSharedFolder(id: ModelId) {
+        viewModelScope.launch {
+            modelManager.unloadModel(id)
+            modelDownloadManager.moveModelToSharedFolder(id)
         }
     }
 

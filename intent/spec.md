@@ -76,10 +76,12 @@ Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-andr
 - **Model Registry (`ModelSpec`):**
   1. `EMBEDDING_GEMMA_2`: `embeddinggemma-2-text-vision-440m.litertlm` (~300 MB, required for search & indexing).
   2. `GEMMA_4_E2B`: `gemma-4-E2B-it.litertlm` (~2.58 GB, optional on-demand for RAG Q&A).
-- **Storage & Integrity:**
-  - Models stored in `context.filesDir/models/`.
-  - Atomic downloads via temporary `.part` file + rename on completion, size/non-empty validation (and SHA-256 verification when checksum is known), plus SAF local `.litertlm` import and deletion.
-  - Exposes `StateFlow<Map<ModelId, ModelState>>` (`NotDownloaded`, `Downloading(progress, bytesDownloaded, totalBytes)`, `Importing`, `Ready(fileSizeBytes)`, `Error(message)`).
+- **Storage & Integrity (Shared `Downloads/LiteRT-LM` + Private Fallback):**
+  - Models are downloaded directly into the public shared folder **`Downloads/LiteRT-LM`** (`/storage/emulated/0/Download/LiteRT-LM`) so any local-AI app on the device (e.g., Edge Copilot, AI Edge Gallery) can discover or import the same `.litertlm` file without re-downloading.
+  - **Zero-Copy Direct Sharing (Optional):** Declares optional `MANAGE_EXTERNAL_STORAGE` (All Files Access). When granted, PocketRAG directly reads, writes, and auto-discovers `.litertlm` files placed in `Downloads/LiteRT-LM` by any app (matching canonical filenames or case-insensitive family aliases) with zero file duplication.
+  - **Zero-Permission Fallback:** When `MANAGE_EXTERNAL_STORAGE` is not granted, downloads stream atomically into `Downloads/LiteRT-LM` via `MediaStore.Downloads` (`IS_PENDING=1` -> `0`) with zero extra permissions, loading directly if FUSE-readable or falling back to app-private `context.filesDir/models/` + SAF `ACTION_OPEN_DOCUMENT` import.
+  - Existing models stored in app-private `filesDir/models/` can be migrated in one tap via **"Move to Downloads/LiteRT-LM"** in Settings. Deleting a shared model prompts with a confirmation warning that other local-AI apps may depend on it.
+  - Exposes `StateFlow<Map<ModelId, ModelFileState>>` (`NotDownloaded`, `Downloading(progress, bytesDownloaded, totalBytes)`, `Importing(progress)`, `Ready(fileSizeBytes, location)`, `Error(message)`).
 - **RAM Orchestration (`Mutex`):**
   - A single `Mutex` guards all engine lifecycle transitions (`activeEngineState`: `None`, `Embedder(EmbeddingEngine)`, `Generator(Engine)`).
   - Switching from Embedder -> Generator **must** `close()` the `EmbeddingEngine`, null out references, and wait for cleanup before initializing `Gemma 4 E2B` `Engine` — and vice versa.
@@ -174,7 +176,7 @@ Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-andr
 - Streaming Markdown/rich text response area where inline citations (`[Doc 1]`, `[Photo 2]`) render as clickable annotated spans/chips that directly open the referenced photo preview or document viewer (`Intent.ACTION_VIEW` / in-app snippet & page viewer).
 
 ### 3.3 `SettingsScreen`
-- **Local Models Management:** Cards for `EmbeddingGemma 2` (300 MB) and `Gemma 4 E2B` (2.58 GB) showing status, file size, Download (with progress & cancel), Import `.litertlm` from storage (SAF `OpenDocument`), and Delete buttons.
+- **Local Models Management:** Shared Models Folder (`Downloads/LiteRT-LM`) banner with direct-access status toggle / Android Settings link + Rescan button; cards for `EmbeddingGemma 2` (300 MB) and `Gemma 4 E2B` (2.58 GB) showing status, storage location badge (`Downloads/LiteRT-LM` vs `App Storage`), file size, Download (with progress & cancel), Import `.litertlm` from storage (SAF `OpenDocument`), Move to Shared Folder (for private models), and Delete (with confirmation for shared models).
 - **Index & Storage Dashboard:** Counts of Photos, Screenshots/OCR, Document Chunks, SQLite DB size on disk, and **Re-index all** / **Clear index** buttons (with confirmation dialog).
 - **Sources & Folders:** Photo Gallery auto-indexing switch, MediaStore bucket checklist picker, and SAF document folders list with Add/Remove controls.
 - **Performance Optimization:**

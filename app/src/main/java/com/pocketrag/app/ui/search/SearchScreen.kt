@@ -67,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,10 +83,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
+import com.pocketrag.app.ai.SharedModelFolder
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.data.repository.SearchResult
@@ -100,9 +105,22 @@ fun SearchScreen(
     onAskAi: (List<IndexedItemEntity>) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var previewPhoto by remember { mutableStateOf<IndexedItemEntity?>(null) }
     var previewDocument by remember { mutableStateOf<IndexedItemEntity?>(null) }
     var importTargetModelName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPermissionsAndTriggerSyncIfReady()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val photoPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -565,6 +583,13 @@ private fun OnboardingCard(
                 state = ragState,
                 onDownload = { onDownloadModel(ModelId.GEMMA_4_E2B) },
                 onImport = { onImportModel(ModelId.GEMMA_4_E2B) },
+            )
+
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Models are saved to ${SharedModelFolder.DISPLAY_PATH} so other local AI apps can reuse them.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

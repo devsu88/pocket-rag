@@ -1,7 +1,10 @@
 package com.pocketrag.app.ui.settings
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
@@ -50,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,11 +67,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
 import com.pocketrag.app.ai.ModelRegistry
 import com.pocketrag.app.ai.ModelSpec
+import com.pocketrag.app.ai.ModelStorageLocation
+import com.pocketrag.app.ai.SharedModelFolder
 import com.pocketrag.app.domain.model.EmbeddingDimension
 import com.pocketrag.app.ui.common.FormatUtils
 
@@ -77,13 +88,33 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var importTargetModelName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDimensionChange by remember { mutableStateOf<EmbeddingDimension?>(null) }
+    var pendingSharedDeleteModel by remember { mutableStateOf<ModelSpec?>(null) }
     var showClearIndexDialog by remember { mutableStateOf(false) }
     var showBucketsDialog by remember { mutableStateOf(false) }
     var hfTokenInput by remember(uiState.preferences.huggingFaceToken) {
         mutableStateOf(uiState.preferences.huggingFaceToken)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshSharedFolderState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val legacyWriteStorageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshSharedFolderState()
     }
 
     val modelImportLauncher = rememberLauncherForActivityResult(
@@ -135,6 +166,25 @@ fun SettingsScreen(
         ) {
             // 1. Local Models Management
             SectionHeader("Local AI Models")
+            SharedModelsFolderCard(
+                sharedFolderPath = uiState.sharedFolderDisplayPath,
+                hasDirectAccess = uiState.hasSharedFolderDirectAccess,
+                onRequestDirectAccess = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val appIntent = Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:${context.packageName}"),
+                        )
+                        val fallbackIntent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        runCatching { context.startActivity(appIntent) }
+                            .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+                    } else {
+                        legacyWriteStorageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    }
+                },
+                onRescan = viewModel::refreshSharedFolderState,
+            )
+
             ModelRegistry.all.forEach { spec ->
                 val state = uiState.modelStates[spec.id] ?: ModelFileState.NotDownloaded
                 ModelManagementCard(
@@ -146,7 +196,14 @@ fun SettingsScreen(
                         importTargetModelName = spec.id.name
                         modelImportLauncher.launch(arrayOf("*/*"))
                     },
-                    onDelete = { viewModel.deleteModel(spec.id) },
+                    onMoveToShared = { viewModel.moveModelToSharedFolder(spec.id) },
+                    onDelete = {
+                        if (state is ModelFileState.Ready && state.location == ModelStorageLocation.SHARED_DOWNLOADS) {
+                            pendingSharedDeleteModel = spec
+                        } else {
+                            viewModel.deleteModel(spec.id)
+                        }
+                    },
                 )
             }
 
@@ -424,6 +481,33 @@ fun SettingsScreen(
         }
     }
 
+    pendingSharedDeleteModel?.let { targetSpec ->
+        AlertDialog(
+            onDismissRequest = { pendingSharedDeleteModel = null },
+            title = { Text("Delete Shared Model?") },
+            text = {
+                Text(
+                    "${targetSpec.shortName} is stored in ${SharedModelFolder.DISPLAY_PATH} and may also be used by other local AI apps. Delete it from shared storage?",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteModel(targetSpec.id)
+                        pendingSharedDeleteModel = null
+                    },
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSharedDeleteModel = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     pendingDimensionChange?.let { targetDim ->
         AlertDialog(
             onDismissRequest = { pendingDimensionChange = null },
@@ -561,12 +645,77 @@ private fun ToggleRow(
 }
 
 @Composable
+private fun SharedModelsFolderCard(
+    sharedFolderPath: String,
+    hasDirectAccess: Boolean,
+    onRequestDirectAccess: () -> Unit,
+    onRescan: () -> Unit,
+) {
+    ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderShared,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shared Folder: $sharedFolderPath",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = if (hasDirectAccess) {
+                            "Direct zero-copy access active"
+                        } else {
+                            "Downloads shared via Android Downloads"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasDirectAccess) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (hasDirectAccess) {
+                    "Models saved in $sharedFolderPath are shared across PocketRAG and other local AI apps (like Edge Copilot) without duplicating files."
+                } else {
+                    "Downloads are saved to $sharedFolderPath so other local AI apps can import them. Allow direct access to auto-load models placed there by other apps without copying."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!hasDirectAccess) {
+                    FilledTonalButton(onClick = onRequestDirectAccess) {
+                        Text("Allow Direct Access")
+                    }
+                }
+                OutlinedButton(onClick = onRescan) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Rescan")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModelManagementCard(
     spec: ModelSpec,
     state: ModelFileState,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onImport: () -> Unit,
+    onMoveToShared: () -> Unit,
     onDelete: () -> Unit,
 ) {
     ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -629,22 +778,34 @@ private fun ModelManagementCard(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Importing .litertlm (${(state.progress * 100).toInt()}%)...",
+                        text = "Copying .litertlm (${(state.progress * 100).toInt()}%)...",
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
 
                 is ModelFileState.Ready -> {
+                    val locationLabel = when (state.location) {
+                        ModelStorageLocation.SHARED_DOWNLOADS -> SharedModelFolder.DISPLAY_PATH
+                        ModelStorageLocation.APP_PRIVATE -> "App Storage"
+                    }
+                    Text(
+                        text = "Ready in $locationLabel • ${FormatUtils.formatBytes(state.fileSizeBytes)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "Installed on disk: ${FormatUtils.formatBytes(state.fileSizeBytes)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (state.location == ModelStorageLocation.APP_PRIVATE) {
+                            FilledTonalButton(onClick = onMoveToShared) {
+                                Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Move to Shared")
+                            }
+                        }
                         OutlinedButton(onClick = onDelete) {
                             Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
