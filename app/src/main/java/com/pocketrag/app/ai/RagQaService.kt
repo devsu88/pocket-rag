@@ -1,16 +1,18 @@
 package com.pocketrag.app.ai
 
-import android.net.Uri
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
-import com.pocketrag.app.ingestion.DocumentAndMediaExtractor
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
 import javax.inject.Singleton
+
+fun interface ImageThumbnailLoader {
+    suspend fun loadThumbnailJpeg(sourceUri: String, maxEdgePx: Int): ByteArray?
+}
 
 sealed interface RagStreamEvent {
     data class Preparing(val statusMessage: String) : RagStreamEvent
@@ -33,8 +35,7 @@ sealed interface RagStreamEvent {
 @Singleton
 class RagQaService @Inject constructor(
     private val modelManager: ModelManager,
-    private val extractor: DocumentAndMediaExtractor,
-    private val embedder: MultimodalEmbedder,
+    private val thumbnailLoader: ImageThumbnailLoader,
 ) {
     companion object {
         private const val MAX_CONTEXT_IMAGES = 5
@@ -51,46 +52,46 @@ class RagQaService @Inject constructor(
     fun askQuestion(
         question: String,
         contextItems: List<IndexedItemEntity>,
-    ): Flow<RagStreamEvent> = flow {
+    ): Flow<RagStreamEvent> = channelFlow {
         val trimmedQuestion = question.trim()
         if (trimmedQuestion.isEmpty()) {
-            emit(RagStreamEvent.Error("Enter a question to ask PocketRAG."))
-            return@flow
+            send(RagStreamEvent.Error("Enter a question to ask PocketRAG."))
+            return@channelFlow
         }
         if (contextItems.isEmpty()) {
-            emit(RagStreamEvent.Error("Select at least one photo or document as context."))
-            return@flow
+            send(RagStreamEvent.Error("Select at least one photo or document as context."))
+            return@channelFlow
         }
 
         val sources = CitationParser.assignSources(contextItems)
 
-        try {
-            emit(RagStreamEvent.Preparing("Preparing local context & thumbnails..."))
-            val thumbnails = loadImageThumbnails(sources)
-            val promptText = buildGroundedPrompt(trimmedQuestion, sources, thumbnails.ordinalByItemId)
+        send(RagStreamEvent.Preparing("Preparing local context & thumbnails..."))
+        val thumbnails = loadImageThumbnails(sources)
+        val promptText = buildGroundedPrompt(trimmedQuestion, sources, thumbnails.ordinalByItemId)
 
-            emit(RagStreamEvent.Preparing("Unloading embedder & loading Gemma 4 E2B..."))
-            val fullTextBuilder = StringBuilder()
+        send(RagStreamEvent.Preparing("Unloading embedder & loading Gemma 4 E2B..."))
+        val fullTextBuilder = StringBuilder()
 
-            modelManager.withGenerativeEngine { engine ->
-                engine.streamResponse(
-                    systemInstruction = SYSTEM_INSTRUCTION,
-                    promptText = promptText,
-                    imagePayloads = thumbnails.payloads,
-                ).collect { delta ->
-                    fullTextBuilder.append(delta)
-                    emit(RagStreamEvent.Token(delta))
-                }
+        modelManager.withGenerativeEngine { engine ->
+            engine.streamResponse(
+                systemInstruction = SYSTEM_INSTRUCTION,
+                promptText = promptText,
+                imagePayloads = thumbnails.payloads,
+            ).collect { delta ->
+                fullTextBuilder.append(delta)
+                send(RagStreamEvent.Token(delta))
             }
-
-            emit(RagStreamEvent.Completed(fullTextBuilder.toString(), sources))
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (notInstalled: ModelNotInstalledException) {
-            emit(RagStreamEvent.Error(notInstalled.message ?: "Gemma 4 E2B model is not installed."))
-        } catch (t: Throwable) {
-            emit(RagStreamEvent.Error(t.message ?: "Failed to generate an answer with Gemma 4 E2B."))
         }
+
+        send(RagStreamEvent.Completed(fullTextBuilder.toString(), sources))
+    }.catch { throwable ->
+        val message = when (throwable) {
+            is ModelNotInstalledException ->
+                throwable.message ?: "Gemma 4 E2B model is not installed."
+            else ->
+                throwable.message ?: "Failed to generate an answer with Gemma 4 E2B."
+        }
+        emit(RagStreamEvent.Error(message))
     }.flowOn(Dispatchers.Default)
 
     private data class LoadedThumbnails(
@@ -104,16 +105,10 @@ class RagQaService @Inject constructor(
         for (source in sources) {
             if (payloads.size >= MAX_CONTEXT_IMAGES) break
             if (source.item.mediaType == MediaType.DOCUMENT_CHUNK) continue
-            val uri = runCatching { Uri.parse(source.item.sourceUri) }.getOrNull() ?: continue
-            val bitmap = extractor.loadDownscaledBitmap(uri, MAX_IMAGE_EDGE_PX) ?: continue
-            try {
-                payloads.add(embedder.encodeDownscaledJpeg(bitmap, MAX_IMAGE_EDGE_PX))
-                ordinalByItemId[source.item.id] = payloads.size
-            } finally {
-                if (!bitmap.isRecycled) {
-                    bitmap.recycle()
-                }
-            }
+            val jpegBytes = thumbnailLoader.loadThumbnailJpeg(source.item.sourceUri, MAX_IMAGE_EDGE_PX)
+                ?: continue
+            payloads.add(jpegBytes)
+            ordinalByItemId[source.item.id] = payloads.size
         }
         return LoadedThumbnails(payloads = payloads, ordinalByItemId = ordinalByItemId)
     }

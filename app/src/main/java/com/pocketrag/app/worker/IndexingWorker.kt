@@ -60,7 +60,7 @@ class IndexingWorker @AssistedInject constructor(
         private const val BATCH_SIZE = 10
         private const val MIN_OCR_TEXT_CHARS = 20
         private const val MAX_STORED_CONTENT_CHARS = 8_000
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 500L
+        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 1_000L
     }
 
     private sealed interface PendingSource {
