@@ -200,3 +200,23 @@ All four concerns were reviewed and approved by the Product Owner before Build:
 
 4. **[CONCERN-4 — RESOLVED] Minimum Android SDK (`minSdk`):**
    - **Decision:** `minSdk = 28` (handling `READ_MEDIA_IMAGES` on API 33+ and `READ_EXTERNAL_STORAGE` on API <= 32 seamlessly).
+
+---
+
+## v1.0 Quick Wins & Play Store Release Addendum (2026-12-02)
+1. **Distribution & Target SDK:**
+   - `applicationId = "io.github.devsu88.pocketrag"`, `compileSdk = 37.1` (GA), `targetSdk = 36` (Android 16 Play Store requirement), `minSdk = 28`.
+   - Product flavors (`distribution` dimension): `play` (strictly removes `MANAGE_EXTERNAL_STORAGE` for Google Play policy compliance) and `sideload` (`applicationIdSuffix = ".sideload"`, retains optional `MANAGE_EXTERNAL_STORAGE` for cross-app zero-copy sharing in `Downloads/LiteRT-LM`).
+2. **v1 Product Quick Wins:**
+   - **Hybrid Keyword + Semantic Search (`HybridScorer`):** Boosts exact lexical token/phrase matches across title, OCR text, and document chunks alongside L2-normalized dot-product similarity.
+   - **Image-to-Image Similarity (`VectorStoreRepository.searchSimilar`):** Instant visual similarity search from any photo preview using its persisted Room vector (zero AI inference).
+   - **Markdown + Copy/Share RAG Answers (`MarkdownCitationFormatter`):** Renders Gemma 4 E2B Markdown (headings, bold, italic, inline code, bullets) while preserving clickable `[Photo N]` / `[Doc N]` spans, plus Copy & Share actions.
+   - **1-Tap Copy OCR & Document Excerpts:** Selectable text and Copy action in `PhotoPreviewDialog` and `DocumentPreviewDialog`.
+   - **Live Searchable Indexing Status:** Shows `"Indexing X% • N items already searchable"` while `IndexingWorker` runs.
+   - **Device RAM Guardrail (`DeviceCapabilityChecker`):** Non-blocking advisory before downloading/running Gemma 4 E2B on devices with < 7 GB reported RAM.
+3. **First-Run Resilient Model Lifecycle (`ModelDownloadWorker`):**
+   - WorkManager `dataSync` foreground worker surviving navigation/app close, ongoing notification with Cancel action, HTTP `Range` resumable `.part` downloads, `StatFs` free-space pre-flight check (+500 MB headroom), metered/cellular confirmation prompt, one-time Gemma Terms acceptance gate, exact live sizes (`387,710,976 B` / `2,588,147,712 B`, public HTTP 200), and zero-permission auto-creation of `Downloads/LiteRT-LM` via `MediaStore.Downloads`.
+4. **Security & Google Play Policy Compliance:**
+   - R8 minification (`isMinifyEnabled = true`, `isShrinkResources = true`), `SYMBOL_TABLE` native debug symbols, gitignored `keystore.properties` / env-var signing.
+   - Android Keystore AES-GCM encryption at rest for optional Hugging Face token (`SecretCipher`), explicit `network_security_config.xml` (cleartext disabled), `data_extraction_rules.xml` & `backup_rules.xml`, and SAF `displayName` path-traversal sanitization.
+   - Mandatory Google Play AI-Generated Content inline Report/Flag flow + local privacy-safe report counter (`AiContentReportStore`), AI accuracy disclaimer, Gemma Prohibited Use system prompt guardrails, and Settings **About, Privacy & Legal** section (Privacy Policy at `https://devsu88.github.io/pocket-rag/privacy-policy.html`, Gemma Terms notice, Open-Source Licenses, support email `developer.su120188@gmail.com`).

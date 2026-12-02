@@ -46,7 +46,10 @@ class RagQaService @Inject constructor(
                 "the user's local photos, screenshots, and documents provided in this prompt. " +
                 "Cite every fact inline using the exact source tags provided (for example [Doc 1] " +
                 "or [Photo 2]). If the provided local items do not contain enough information, " +
-                "state that clearly without inventing details. Keep answers concise and helpful."
+                "state that clearly without inventing details. Keep answers concise and helpful. " +
+                "Safety rule: strictly follow the Gemma Prohibited Use Policy — refuse requests " +
+                "to generate illegal, hateful, harassing, sexually explicit, self-harm, violent, " +
+                "or malicious content."
     }
 
     fun askQuestion(

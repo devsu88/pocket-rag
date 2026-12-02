@@ -5,14 +5,17 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.pocketrag.app.BuildConfig
 import com.pocketrag.app.data.preferences.PreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -40,16 +43,58 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+sealed interface DownloadPreconditionResult {
+    data object Ready : DownloadPreconditionResult
+    data object MeteredNetwork : DownloadPreconditionResult
+    data class InsufficientStorage(
+        val requiredBytes: Long,
+        val availableBytes: Long,
+    ) : DownloadPreconditionResult
+}
+
 /**
- * Manages downloading, shared-folder discovery, SAF importing, migrating, verifying, and deleting
- * `.litertlm` model weights.
+ * Pure helper for pre-flight storage headroom calculation, tested directly on the JVM.
+ */
+object DownloadPreconditionValidator {
+    const val STORAGE_HEADROOM_BYTES = 500L * 1024L * 1024L // 500 MB safety cushion
+
+    fun requiredFreeBytes(
+        modelSizeBytes: Long,
+        alreadyDownloadedPartBytes: Long,
+    ): Long {
+        val remaining = (modelSizeBytes - alreadyDownloadedPartBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
+        return remaining + STORAGE_HEADROOM_BYTES
+    }
+
+    fun evaluate(
+        modelSizeBytes: Long,
+        alreadyDownloadedPartBytes: Long,
+        availableBytes: Long,
+        isMeteredNetwork: Boolean,
+    ): DownloadPreconditionResult {
+        val required = requiredFreeBytes(modelSizeBytes, alreadyDownloadedPartBytes)
+        if (availableBytes < required) {
+            return DownloadPreconditionResult.InsufficientStorage(
+                requiredBytes = required,
+                availableBytes = availableBytes.coerceAtLeast(0L),
+            )
+        }
+        if (isMeteredNetwork) {
+            return DownloadPreconditionResult.MeteredNetwork
+        }
+        return DownloadPreconditionResult.Ready
+    }
+}
+
+/**
+ * Manages downloading (with HTTP Range resume), shared-folder discovery, SAF importing,
+ * migrating, verifying, and deleting `.litertlm` model weights.
  *
- * Downloads target the public shared folder `Downloads/LiteRT-LM` so other local-AI apps
- * (e.g., Edge Copilot, AI Edge Gallery) can discover or import the same `.litertlm` weights
- * without re-downloading. When optional All Files Access (`MANAGE_EXTERNAL_STORAGE`) is granted,
- * PocketRAG directly auto-discovers and loads models placed in `Downloads/LiteRT-LM` by any app
- * with zero file duplication; otherwise it uses `MediaStore.Downloads` and falls back seamlessly
- * to app-private `filesDir/models/` + SAF import.
+ * - On Google Play (`play` flavor): never uses `MANAGE_EXTERNAL_STORAGE`; downloads publish
+ *   to `Downloads/LiteRT-LM` via `MediaStore.Downloads` (auto-creating the folder with zero
+ *   storage permissions) and fall back seamlessly to app-private `filesDir/models/`.
+ * - On `sideload` flavor: additionally supports optional All Files Access for zero-copy
+ *   auto-discovery of weights placed in `Downloads/LiteRT-LM` by other local AI apps.
  */
 @Singleton
 class ModelDownloadManager @Inject constructor(
@@ -62,6 +107,8 @@ class ModelDownloadManager @Inject constructor(
         private const val BUFFER_SIZE = 64 * 1024
         private const val MIN_VALID_MODEL_BYTES = SharedModelResolver.DEFAULT_MIN_VALID_BYTES
         private const val MODEL_MIME_TYPE = "application/octet-stream"
+        private const val HTTP_PARTIAL_CONTENT = 206
+        private const val HTTP_RANGE_NOT_SATISFIABLE = 416
     }
 
     val modelsDir: File = File(context.filesDir, PRIVATE_MODELS_DIR_NAME).apply { mkdirs() }
@@ -79,33 +126,66 @@ class ModelDownloadManager @Inject constructor(
     val modelStates: StateFlow<Map<ModelId, ModelFileState>> = _modelStates.asStateFlow()
 
     private val activeJobs = ConcurrentHashMap<ModelId, Job>()
+    private val activeConnections = ConcurrentHashMap<ModelId, HttpURLConnection>()
 
-    fun hasSharedFolderDirectAccess(): Boolean = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
-        Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
-            Environment.isExternalStorageLegacy() &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                ) == PackageManager.PERMISSION_GRANTED
+    fun hasSharedFolderDirectAccess(): Boolean {
+        if (!BuildConfig.SUPPORTS_ALL_FILES_ACCESS) return false
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
+            Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
+                Environment.isExternalStorageLegacy() &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    ) == PackageManager.PERMISSION_GRANTED
+            }
+            else -> ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
         }
-        else -> ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun checkDownloadPreconditions(id: ModelId): DownloadPreconditionResult {
+        val spec = ModelRegistry.specFor(id)
+        val partFile = stagingPartFile(id)
+        val existingPartBytes = if (partFile.isFile) partFile.length() else 0L
+        val availableBytes = runCatching {
+            modelsDir.mkdirs()
+            StatFs(modelsDir.absolutePath).availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+
+        val connectivityManager =
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val isMetered = connectivityManager?.isActiveNetworkMetered ?: false
+
+        return DownloadPreconditionValidator.evaluate(
+            modelSizeBytes = spec.approxSizeBytes,
+            alreadyDownloadedPartBytes = existingPartBytes,
+            availableBytes = availableBytes,
+            isMeteredNetwork = isMetered,
+        )
     }
 
     fun refreshStates() {
         val current = _modelStates.value
         _modelStates.value = ModelRegistry.all.associate { spec ->
             val existing = current[spec.id]
-            val state = if (existing is ModelFileState.Downloading || existing is ModelFileState.Importing) {
+            val state = if (
+                existing is ModelFileState.Downloading ||
+                existing is ModelFileState.Importing ||
+                existing is ModelFileState.Queued
+            ) {
                 existing
             } else {
                 inspectFileState(spec.id)
             }
             spec.id to state
         }
+    }
+
+    fun markQueued(id: ModelId, waitingForWifi: Boolean) {
+        updateState(id, ModelFileState.Queued(waitingForWifi = waitingForWifi))
     }
 
     fun resolveReadyModel(id: ModelId): ResolvedModelFile? = SharedModelResolver.resolve(
@@ -120,14 +200,24 @@ class ModelDownloadManager @Inject constructor(
     fun isModelReady(id: ModelId): Boolean = getReadyModelFile(id) != null
 
     fun cancelTransfer(id: ModelId) {
+        activeConnections.remove(id)?.let { conn -> runCatching { conn.disconnect() } }
         activeJobs.remove(id)?.cancel()
         cleanupPartFiles(id)
         updateState(id, inspectFileState(id))
     }
 
+    /**
+     * Resumable HTTPS model download.
+     *
+     * Downloads into a staging `.part` file in `filesDir/models/` supporting HTTP `Range`
+     * continuation across transient network drops, then publishes atomically into
+     * `Downloads/LiteRT-LM` (via direct File when direct access is enabled, or `MediaStore.Downloads`
+     * on API 29+ without extra permissions) and removes the staging file once verified readable.
+     */
     suspend fun downloadModel(
         id: ModelId,
         customUrl: String? = null,
+        onProgressUpdate: (progress: Float, downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _, _ -> },
     ): Result<File> = coroutineScope {
         val spec = ModelRegistry.specFor(id)
         val urlString = customUrl?.takeIf { it.isNotBlank() } ?: spec.defaultDownloadUrl
@@ -138,132 +228,145 @@ class ModelDownloadManager @Inject constructor(
         lateinit var job: Job
         job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             var pendingMediaUri: Uri? = null
-            var activePartFile: File? = null
             try {
                 modelsDir.mkdirs()
-                val hfToken = preferencesRepository.getSnapshot().huggingFaceToken
-                updateState(id, ModelFileState.Downloading(0f, 0L, spec.approxSizeBytes))
+                val partFile = stagingPartFile(id)
+                var resumeOffset = if (partFile.isFile && partFile.length() > 0L) partFile.length() else 0L
 
-                val connection = openFollowingRedirects(urlString, hfToken)
+                val availableBytes = runCatching { StatFs(modelsDir.absolutePath).availableBytes }
+                    .getOrDefault(Long.MAX_VALUE)
+                val requiredBytes = DownloadPreconditionValidator.requiredFreeBytes(
+                    modelSizeBytes = spec.approxSizeBytes,
+                    alreadyDownloadedPartBytes = resumeOffset,
+                )
+                if (availableBytes < requiredBytes) {
+                    val needGb = requiredBytes / (1024.0 * 1024.0 * 1024.0)
+                    val availGb = availableBytes / (1024.0 * 1024.0 * 1024.0)
+                    val msg = "Not enough free storage (need %.2f GB, %.2f GB available).".format(needGb, availGb)
+                    updateState(id, ModelFileState.Error(msg))
+                    result = Result.failure(IOException(msg))
+                    return@launch
+                }
+
+                val hfToken = preferencesRepository.getSnapshot().huggingFaceToken
+                val initialProgress = if (spec.approxSizeBytes > 0L) {
+                    (resumeOffset.toFloat() / spec.approxSizeBytes.toFloat()).coerceIn(0f, 0.99f)
+                } else {
+                    0f
+                }
+                updateState(id, ModelFileState.Downloading(initialProgress, resumeOffset, spec.approxSizeBytes))
+                onProgressUpdate(initialProgress, resumeOffset, spec.approxSizeBytes)
+
+                var connection = openFollowingRedirects(urlString, hfToken, rangeStart = resumeOffset)
+                activeConnections[id] = connection
+                var code = connection.responseCode
+                if (code == HTTP_RANGE_NOT_SATISFIABLE && resumeOffset > 0L) {
+                    activeConnections.remove(id, connection)
+                    connection.disconnect()
+                    partFile.delete()
+                    resumeOffset = 0L
+                    connection = openFollowingRedirects(urlString, hfToken, rangeStart = 0L)
+                    activeConnections[id] = connection
+                    code = connection.responseCode
+                }
+
                 try {
-                    val code = connection.responseCode
                     if (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) {
-                        val msg = if (spec.mayRequireHfToken) {
-                            "Access denied (HTTP $code). Accept the Gemma license on Hugging Face and add your HF token in Settings, or place the .litertlm file in ${SharedModelFolder.DISPLAY_PATH}."
-                        } else {
-                            "Access denied (HTTP $code). Check your Hugging Face token or import the .litertlm file locally."
-                        }
+                        val msg = "Access denied (HTTP $code). Accept the Gemma license on Hugging Face and add your optional HF token under Settings → Advanced, or import a local .litertlm file."
                         updateState(id, ModelFileState.Error(msg))
                         result = Result.failure(IOException(msg))
                         return@launch
                     }
                     if (code !in 200..299) {
-                        val msg = "Download failed (HTTP $code). Verify network connectivity or import locally."
+                        val msg = "Download failed (HTTP $code). Verify internet connectivity or import locally."
                         updateState(id, ModelFileState.Error(msg))
                         result = Result.failure(IOException(msg))
                         return@launch
                     }
 
-                    val totalBytes = connection.contentLengthLong.takeIf { it > 0L } ?: spec.approxSizeBytes
-                    val onProgress: (Long, Long) -> Unit = { downloaded, total ->
+                    val appendMode = (code == HTTP_PARTIAL_CONTENT && resumeOffset > 0L)
+                    if (!appendMode) {
+                        resumeOffset = 0L
+                    }
+                    val responseLength = connection.contentLengthLong
+                    val totalBytes = when {
+                        appendMode && responseLength > 0L -> resumeOffset + responseLength
+                        !appendMode && responseLength > 0L -> responseLength
+                        else -> spec.approxSizeBytes
+                    }
+
+                    val reportProgress: (Long, Long) -> Unit = { downloaded, total ->
                         val progress = if (total > 0L) {
                             (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                         } else {
                             0f
                         }
                         updateState(id, ModelFileState.Downloading(progress, downloaded, total))
+                        onProgressUpdate(progress, downloaded, total)
                     }
 
-                    val finalResolved: ResolvedModelFile = when {
-                        hasSharedFolderDirectAccess() -> {
-                            sharedModelsDir.mkdirs()
-                            val partFile = File(sharedModelsDir, "${spec.fileName}.part")
-                            activePartFile = partFile
-                            val targetFile = File(sharedModelsDir, spec.fileName)
-                            connection.inputStream.use { input ->
-                                streamToFile(input, partFile, totalBytes, onProgress)
-                            }
-                            if (!isValidModelFile(partFile)) {
-                                partFile.delete()
-                                throw IOException("Downloaded file failed integrity check (too small to be a valid .litertlm model).")
-                            }
-                            movePartToTarget(partFile, targetFile)
-                            activePartFile = null
-                            scanSharedFile(targetFile)
-                            deletePrivateCopyIfExists(id)
-                            ResolvedModelFile(targetFile, ModelStorageLocation.SHARED_DOWNLOADS)
-                        }
-
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                            val mediaUri = createPendingSharedDownloadUri(spec.fileName)
-                                ?: throw IOException("Unable to create file in ${SharedModelFolder.DISPLAY_PATH}.")
-                            pendingMediaUri = mediaUri
-                            val writtenBytes = connection.inputStream.use { input ->
-                                context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                    streamWithProgress(input, output, totalBytes, onProgress)
-                                } ?: throw IOException("Unable to open output stream in ${SharedModelFolder.DISPLAY_PATH}.")
-                            }
-                            if (writtenBytes < MIN_VALID_MODEL_BYTES) {
-                                runCatching { context.contentResolver.delete(mediaUri, null, null) }
-                                pendingMediaUri = null
-                                throw IOException("Downloaded file failed integrity check (too small to be a valid .litertlm model).")
-                            }
-                            finalizePendingSharedDownloadUri(mediaUri)
-                            pendingMediaUri = null
-
-                            val sharedFile = File(sharedModelsDir, spec.fileName)
-                            if (SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)) {
-                                deletePrivateCopyIfExists(id)
-                                ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
-                            } else {
-                                // Shared copy is saved in Downloads/LiteRT-LM for other apps;
-                                // keep a readable private copy if OEM FUSE blocks direct reads.
-                                val privateFile = copyMediaUriToPrivate(mediaUri, spec, totalBytes)
-                                ResolvedModelFile(privateFile, ModelStorageLocation.APP_PRIVATE)
-                            }
-                        }
-
-                        else -> {
-                            val partFile = File(modelsDir, "${spec.fileName}.part")
-                            activePartFile = partFile
-                            val targetFile = ModelRegistry.modelFile(modelsDir, id)
-                            connection.inputStream.use { input ->
-                                streamToFile(input, partFile, totalBytes, onProgress)
-                            }
-                            if (!isValidModelFile(partFile)) {
-                                partFile.delete()
-                                throw IOException("Downloaded file failed integrity check (too small to be a valid .litertlm model).")
-                            }
-                            movePartToTarget(partFile, targetFile)
-                            activePartFile = null
-                            ResolvedModelFile(targetFile, ModelStorageLocation.APP_PRIVATE)
+                    connection.inputStream.use { input ->
+                        FileOutputStream(partFile, appendMode).use { output ->
+                            streamWithProgress(
+                                input = input,
+                                output = output,
+                                totalBytes = totalBytes,
+                                initialTransferred = resumeOffset,
+                                onProgress = reportProgress,
+                            )
+                            output.fd.sync()
                         }
                     }
+
+                    if (!isValidModelFile(partFile)) {
+                        partFile.delete()
+                        throw IOException("Downloaded file failed integrity check (too small to be a valid .litertlm model).")
+                    }
+                    if (responseLength > 0L && partFile.length() < totalBytes) {
+                        throw IOException("Download interrupted before completion (${partFile.length()} / $totalBytes bytes). Retry to resume.")
+                    }
+
+                    val finalResolved = publishStagingPartFile(
+                        id = id,
+                        spec = spec,
+                        partFile = partFile,
+                        onPendingMediaCreated = { pendingMediaUri = it },
+                        onPendingMediaCleared = { pendingMediaUri = null },
+                    )
 
                     updateState(id, ModelFileState.Ready(finalResolved.file.length(), finalResolved.location))
                     result = Result.success(finalResolved.file)
                 } finally {
+                    activeConnections.remove(id, connection)
                     connection.disconnect()
                 }
             } catch (ce: CancellationException) {
-                activePartFile?.delete()
                 pendingMediaUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
                 updateState(id, inspectFileState(id))
                 throw ce
             } catch (t: Throwable) {
+                if (!coroutineContext[Job]!!.isActive) {
+                    pendingMediaUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                    updateState(id, inspectFileState(id))
+                    throw CancellationException("Download cancelled", t)
+                }
                 Log.w(TAG, "Model download failed for $id: ${t.javaClass.simpleName}")
-                activePartFile?.delete()
                 pendingMediaUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                // Retain staging .part file on transient errors so the next retry resumes via HTTP Range.
                 val msg = t.message ?: "Download failed due to a network or storage error."
                 updateState(id, ModelFileState.Error(msg))
                 result = Result.failure(t)
             } finally {
+                activeConnections.remove(id)
                 activeJobs.remove(id, job)
             }
         }
         activeJobs[id] = job
         job.start()
         job.join()
+        if (job.isCancelled) {
+            throw CancellationException("Model download cancelled by user")
+        }
         result
     }
 
@@ -288,12 +391,12 @@ class ModelDownloadManager @Inject constructor(
                         ?.takeIf { it > 0L }
                     ?: spec.approxSizeBytes
 
-                // Zero-copy fast path: if direct shared-folder access is granted and the selected
-                // file already exists in Downloads/LiteRT-LM with the same name and size, reuse it in place.
+                // Zero-copy fast path (sideload flavor only): reuse safely validated shared file in place.
                 if (hasSharedFolderDirectAccess() && displayName != null) {
-                    val existingInShared = File(sharedModelsDir, displayName)
+                    val existingInShared = SharedModelResolver.resolveSafeChild(sharedModelsDir, displayName)
                     if (
-                        SharedModelResolver.matchesSpecFileName(spec, displayName) &&
+                        existingInShared != null &&
+                        SharedModelResolver.matchesSpecFileName(spec, existingInShared.name) &&
                         SharedModelResolver.isReadableValidModelFile(existingInShared, MIN_VALID_MODEL_BYTES) &&
                         (queriedSize == null || existingInShared.length() == queriedSize)
                     ) {
@@ -340,14 +443,12 @@ class ModelDownloadManager @Inject constructor(
                     }
 
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                        // Publish into Downloads/LiteRT-LM via MediaStore so other local-AI apps
-                        // can reuse it; fall back to private storage if FUSE blocks direct reads.
                         val mediaUri = createPendingSharedDownloadUri(spec.fileName)
                         if (mediaUri != null) {
                             pendingMediaUri = mediaUri
                             val copiedBytes = inputStream.use { input ->
                                 context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                    streamWithProgress(input, output, totalBytes, onProgress)
+                                    streamWithProgress(input, output, totalBytes, 0L, onProgress)
                                 } ?: throw IOException("Unable to write to ${SharedModelFolder.DISPLAY_PATH}.")
                             }
                             if (copiedBytes < MIN_VALID_MODEL_BYTES) {
@@ -476,7 +577,7 @@ class ModelDownloadManager @Inject constructor(
                         pendingMediaUri = mediaUri
                         FileInputStream(privateFile).use { input ->
                             context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                streamWithProgress(input, output, totalBytes, onProgress)
+                                streamWithProgress(input, output, totalBytes, 0L, onProgress)
                             } ?: throw IOException("Unable to write to ${SharedModelFolder.DISPLAY_PATH}.")
                         }
                         finalizePendingSharedDownloadUri(mediaUri)
@@ -491,7 +592,7 @@ class ModelDownloadManager @Inject constructor(
                         }
                     }
 
-                    else -> throw IOException("Grant storage permission to move models to ${SharedModelFolder.DISPLAY_PATH}.")
+                    else -> throw IOException("Shared folder migration requires Android 10 or newer.")
                 }
 
                 updateState(id, ModelFileState.Ready(finalResolved.file.length(), finalResolved.location))
@@ -556,6 +657,78 @@ class ModelDownloadManager @Inject constructor(
         digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    private suspend fun publishStagingPartFile(
+        id: ModelId,
+        spec: ModelSpec,
+        partFile: File,
+        onPendingMediaCreated: (Uri) -> Unit,
+        onPendingMediaCleared: () -> Unit,
+    ): ResolvedModelFile {
+        val totalBytes = partFile.length()
+        return when {
+            hasSharedFolderDirectAccess() -> {
+                sharedModelsDir.mkdirs()
+                val targetFile = File(sharedModelsDir, spec.fileName)
+                movePartToTarget(partFile, targetFile)
+                scanSharedFile(targetFile)
+                deletePrivateCopyIfExists(id)
+                ResolvedModelFile(targetFile, ModelStorageLocation.SHARED_DOWNLOADS)
+            }
+
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                val mediaUri = createPendingSharedDownloadUri(spec.fileName)
+                if (mediaUri != null) {
+                    onPendingMediaCreated(mediaUri)
+                    try {
+                        FileInputStream(partFile).use { input ->
+                            context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
+                                streamWithProgress(input, output, totalBytes, 0L) { _, _ -> }
+                            } ?: throw IOException("Unable to open output stream in ${SharedModelFolder.DISPLAY_PATH}.")
+                        }
+                        finalizePendingSharedDownloadUri(mediaUri)
+                        onPendingMediaCleared()
+
+                        val sharedFile = File(sharedModelsDir, spec.fileName)
+                        if (SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)) {
+                            partFile.delete()
+                            deletePrivateCopyIfExists(id)
+                            ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
+                        } else {
+                            // Keep private copy readable if OEM FUSE blocks direct POSIX reads.
+                            val privateTarget = ModelRegistry.modelFile(modelsDir, id)
+                            movePartToTarget(partFile, privateTarget)
+                            ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
+                        }
+                    } catch (ce: CancellationException) {
+                        runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                        onPendingMediaCleared()
+                        throw ce
+                    } catch (t: Throwable) {
+                        runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                        onPendingMediaCleared()
+                        // Still promote the completed staging file to app-private so the user never loses a 2.4 GB download!
+                        val privateTarget = ModelRegistry.modelFile(modelsDir, id)
+                        movePartToTarget(partFile, privateTarget)
+                        ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
+                    }
+                } else {
+                    val privateTarget = ModelRegistry.modelFile(modelsDir, id)
+                    movePartToTarget(partFile, privateTarget)
+                    ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
+                }
+            }
+
+            else -> {
+                val privateTarget = ModelRegistry.modelFile(modelsDir, id)
+                movePartToTarget(partFile, privateTarget)
+                ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
+            }
+        }
+    }
+
+    private fun stagingPartFile(id: ModelId): File =
+        File(modelsDir, "${ModelRegistry.specFor(id).fileName}.part")
+
     private suspend fun streamToFile(
         input: InputStream,
         partFile: File,
@@ -563,7 +736,7 @@ class ModelDownloadManager @Inject constructor(
         onProgress: (Long, Long) -> Unit,
     ): Long {
         FileOutputStream(partFile).use { output ->
-            val written = streamWithProgress(input, output, totalBytes, onProgress)
+            val written = streamWithProgress(input, output, totalBytes, 0L, onProgress)
             output.fd.sync()
             return written
         }
@@ -573,10 +746,11 @@ class ModelDownloadManager @Inject constructor(
         input: InputStream,
         output: OutputStream,
         totalBytes: Long,
+        initialTransferred: Long,
         onProgress: (Long, Long) -> Unit,
     ): Long = coroutineScope {
         val buffer = ByteArray(BUFFER_SIZE)
-        var transferred = 0L
+        var transferred = initialTransferred
         var lastReportedPct = -1
         while (true) {
             ensureActive()
@@ -599,10 +773,24 @@ class ModelDownloadManager @Inject constructor(
     }
 
     private fun movePartToTarget(partFile: File, targetFile: File) {
+        targetFile.parentFile?.mkdirs()
         if (targetFile.exists()) targetFile.delete()
-        if (!partFile.renameTo(targetFile)) {
-            partFile.copyTo(targetFile, overwrite = true)
+        if (partFile.renameTo(targetFile)) return
+
+        // Cross-filesystem move (e.g., filesDir -> Downloads/LiteRT-LM): copy to a sibling .tmp
+        // file first and atomically rename in-place so an ENOSPC mid-copy never leaves a truncated .litertlm.
+        val siblingTmp = File(targetFile.parentFile, "${targetFile.name}.tmp")
+        try {
+            if (siblingTmp.exists()) siblingTmp.delete()
+            partFile.copyTo(siblingTmp, overwrite = true)
+            if (targetFile.exists()) targetFile.delete()
+            if (!siblingTmp.renameTo(targetFile)) {
+                throw IOException("Unable to finalize model file ${targetFile.name}.")
+            }
             partFile.delete()
+        } catch (t: Throwable) {
+            siblingTmp.delete()
+            throw t
         }
     }
 
@@ -695,7 +883,11 @@ class ModelDownloadManager @Inject constructor(
         }.getOrDefault(null to null)
     }
 
-    private fun openFollowingRedirects(urlString: String, hfToken: String): HttpURLConnection {
+    private fun openFollowingRedirects(
+        urlString: String,
+        hfToken: String,
+        rangeStart: Long = 0L,
+    ): HttpURLConnection {
         var currentUrl = URL(urlString)
         var redirects = 0
         while (redirects < 5) {
@@ -707,7 +899,10 @@ class ModelDownloadManager @Inject constructor(
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 requestMethod = "GET"
-                val host = currentUrl.host.lowercase()
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
+                }
+                val host = currentUrl.host.lowercase(java.util.Locale.ROOT)
                 val isTrustedHfHost = host == "huggingface.co" || host.endsWith(".huggingface.co")
                 if (hfToken.isNotBlank() && isTrustedHfHost) {
                     setRequestProperty("Authorization", "Bearer $hfToken")

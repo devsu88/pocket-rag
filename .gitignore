@@ -13,10 +13,13 @@ output.json
 local.properties
 .DS_Store
 
-# Keystores & secrets (never commit credentials)
+# Keystores, signing & release binaries (never commit credentials or bundles)
 *.jks
 *.keystore
 *.p12
+*.aab
+keystore.properties
+release-artifacts/
 .env
 .env.*
 secrets/

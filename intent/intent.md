@@ -1,9 +1,9 @@
 # Intent: PocketRAG — Offline Multimodal Semantic Search & Local RAG Q&A for Android
 
 - **Author:** Product Owner / Engineering Lead
-- **Date:** 2026-11-29
-- **Status:** Draft (awaiting Stage 1 sign-off)
-- **Package:** `com.pocketrag.app`
+- **Date:** 2026-12-02 (v1.0 Play Store Readiness update)
+- **Status:** Approved
+- **Application ID:** `io.github.devsu88.pocketrag` (Play) / `io.github.devsu88.pocketrag.sideload` (Sideload); Kotlin namespace `com.pocketrag.app`
 
 ## Problem
 Android users accumulate thousands of photos, screenshots, receipts, and PDF/text documents across their device. Finding a specific receipt, signed document, or photo today requires either manual scrolling or uploading personal files to cloud-hosted AI services—compromising privacy and failing completely without an internet connection.

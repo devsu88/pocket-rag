@@ -1,6 +1,7 @@
 package com.pocketrag.app.ai
 
 import java.io.File
+import java.util.Locale
 
 enum class ModelId {
     EMBEDDING_GEMMA_2,
@@ -32,10 +33,10 @@ data class ModelSpec(
     fun approxSizeLabel(): String {
         val gb = approxSizeBytes / (1024.0 * 1024.0 * 1024.0)
         return if (gb >= 1.0) {
-            "%.2f GB".format(gb)
+            String.format(Locale.US, "%.2f GB", gb)
         } else {
             val mb = approxSizeBytes / (1024.0 * 1024.0)
-            "%.0f MB".format(mb)
+            String.format(Locale.US, "%.0f MB", mb)
         }
     }
 }
@@ -48,7 +49,7 @@ object ModelRegistry {
         description = "Multimodal 440M embedder projecting photos and documents into a shared 768d Matryoshka vector space.",
         fileName = "embeddinggemma-2-text-vision-440m.litertlm",
         fileNamePrefixes = listOf("embeddinggemma-2", "embeddinggemma2"),
-        approxSizeBytes = 300L * 1024L * 1024L,
+        approxSizeBytes = 387_710_976L,
         defaultDownloadUrl = "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm",
         requiredForSearch = true,
         mayRequireHfToken = false,
@@ -61,10 +62,10 @@ object ModelRegistry {
         description = "Optional on-demand multimodal VLM for answering complex questions and summarizing retrieved photos and PDFs.",
         fileName = "gemma-4-E2B-it.litertlm",
         fileNamePrefixes = listOf("gemma-4-e2b", "gemma4-e2b"),
-        approxSizeBytes = 2_770_253_906L,
+        approxSizeBytes = 2_588_147_712L,
         defaultDownloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
         requiredForSearch = false,
-        mayRequireHfToken = true,
+        mayRequireHfToken = false,
     )
 
     val all: List<ModelSpec> = listOf(embeddingGemma2, gemma4E2b)
@@ -79,6 +80,7 @@ object ModelRegistry {
 
 sealed interface ModelFileState {
     data object NotDownloaded : ModelFileState
+    data class Queued(val waitingForWifi: Boolean = false) : ModelFileState
     data class Downloading(
         val progress: Float,
         val bytesDownloaded: Long,
@@ -90,5 +92,6 @@ sealed interface ModelFileState {
         val fileSizeBytes: Long,
         val location: ModelStorageLocation = ModelStorageLocation.APP_PRIVATE,
     ) : ModelFileState
+
     data class Error(val message: String) : ModelFileState
 }

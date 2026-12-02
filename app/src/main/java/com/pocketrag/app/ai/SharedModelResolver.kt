@@ -16,7 +16,7 @@ data class ResolvedModelFile(
  * Resolution priority:
  * 1. Exact canonical filename in shared `Downloads/LiteRT-LM/`
  * 2. Case-insensitive canonical or family-prefix `.litertlm` match in shared `Downloads/LiteRT-LM/`
- *    (so models downloaded by other apps like Edge Copilot are auto-discovered without copying)
+ *    (so models downloaded by other local AI apps are auto-discovered without copying)
  * 3. App-private `filesDir/models/` fallback
  */
 object SharedModelResolver {
@@ -62,17 +62,49 @@ object SharedModelResolver {
 
         if (candidates.isEmpty()) return null
 
-        // Prefer case-insensitive exact filename match first, otherwise the largest matching variant.
         candidates.firstOrNull { it.name.equals(spec.fileName, ignoreCase = true) }?.let { return it }
         return candidates.maxByOrNull { it.length() }
     }
 
     fun matchesSpecFileName(spec: ModelSpec, fileName: String): Boolean {
-        if (fileName.startsWith(".")) return false
-        val lower = fileName.lowercase(Locale.US)
+        val safeName = sanitizeDisplayName(fileName) ?: return false
+        if (safeName.startsWith(".")) return false
+        val lower = safeName.lowercase(Locale.US)
         if (!lower.endsWith(MODEL_EXTENSION)) return false
         if (lower == spec.fileName.lowercase(Locale.US)) return true
         return spec.fileNamePrefixes.any { prefix -> lower.startsWith(prefix.lowercase(Locale.US)) }
+    }
+
+    /**
+     * Strips any path separators or traversal segments (`..`, `/`, `\`) from an untrusted
+     * SAF `DISPLAY_NAME` before constructing a child [File] inside a target directory.
+     */
+    fun sanitizeDisplayName(rawName: String?): String? {
+        if (rawName.isNullOrBlank()) return null
+        val trimmed = rawName.trim()
+        if (trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..")) {
+            return null
+        }
+        val base = File(trimmed).name
+        if (base.isBlank() || base == "." || base == "..") return null
+        return base
+    }
+
+    /**
+     * Safely resolves [displayName] strictly as a direct child inside [parentDir], verifying
+     * canonical path containment to block path traversal.
+     */
+    fun resolveSafeChild(parentDir: File, displayName: String?): File? {
+        val safeName = sanitizeDisplayName(displayName) ?: return null
+        val candidate = File(parentDir, safeName)
+        val canonicalParent = runCatching { parentDir.canonicalPath }.getOrNull() ?: return null
+        val canonicalChild = runCatching { candidate.canonicalPath }.getOrNull() ?: return null
+        val expectedPrefix = if (canonicalParent.endsWith(File.separator)) {
+            canonicalParent
+        } else {
+            canonicalParent + File.separator
+        }
+        return candidate.takeIf { canonicalChild.startsWith(expectedPrefix) }
     }
 
     /**

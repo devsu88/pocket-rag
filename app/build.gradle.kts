@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,27 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.isFile) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(propKey: String, envKey: String): String? =
+    keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = signingValue("storeFile", "POCKETRAG_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "POCKETRAG_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "POCKETRAG_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "POCKETRAG_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    rootProject.file(releaseStorePath).isFile
 
 android {
     namespace = "com.pocketrag.app"
@@ -16,9 +38,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.pocketrag.app"
+        applicationId = "io.github.devsu88.pocketrag"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
 
@@ -26,14 +48,58 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+
+        buildConfigField(
+            "String",
+            "PRIVACY_POLICY_URL",
+            "\"https://devsu88.github.io/pocket-rag/privacy-policy.html\"",
+        )
+        buildConfigField(
+            "String",
+            "SUPPORT_EMAIL",
+            "\"developer.su120188@gmail.com\"",
+        )
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SUPPORTS_ALL_FILES_ACCESS", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"Play Store\"")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            applicationIdSuffix = ".sideload"
+            buildConfigField("boolean", "SUPPORTS_ALL_FILES_ACCESS", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"Sideload\"")
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
             )
         }
     }
@@ -56,7 +122,7 @@ android {
 
     lint {
         abortOnError = true
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         warningsAsErrors = false
     }
 }

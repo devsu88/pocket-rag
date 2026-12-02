@@ -1,13 +1,16 @@
-.PHONY: build test lint check clean
+.PHONY: build test lint check release-bundle clean
 
 build:
-	./gradlew assembleDebug
+	./gradlew assemblePlayDebug assembleSideloadDebug
 
 test:
-	./gradlew testDebugUnitTest
+	./gradlew testPlayDebugUnitTest testSideloadDebugUnitTest
 
 lint:
-	./gradlew lintDebug
+	./gradlew lintPlayDebug lintPlayRelease
+
+release-bundle:
+	./gradlew bundlePlayRelease
 
 check: build test lint
 

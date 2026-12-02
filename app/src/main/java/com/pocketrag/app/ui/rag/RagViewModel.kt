@@ -2,8 +2,12 @@ package com.pocketrag.app.ui.rag
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketrag.app.ai.AiContentReportStore
+import com.pocketrag.app.ai.AiReportReason
 import com.pocketrag.app.ai.CitationParser
 import com.pocketrag.app.ai.CitationSource
+import com.pocketrag.app.ai.DeviceCapabilityChecker
+import com.pocketrag.app.ai.DeviceRamInfo
 import com.pocketrag.app.ai.ModelDownloadManager
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
@@ -27,9 +31,14 @@ data class RagUiState(
     val isGenerating: Boolean = false,
     val statusMessage: String? = null,
     val responseText: String = "",
-    val sources: List<CitationSource> = emptyList(),
+    /** Tags shown on editable context chips for the next question. */
+    val selectedSources: List<CitationSource> = emptyList(),
+    /** Immutable citation mapping bound to the currently displayed [responseText]. */
+    val responseSources: List<CitationSource> = emptyList(),
     val isGemma4Ready: Boolean = false,
+    val deviceRamInfo: DeviceRamInfo = DeviceRamInfo(),
     val errorMessage: String? = null,
+    val reportConfirmationMessage: String? = null,
 ) {
     val selectedItems: List<IndexedItemEntity>
         get() = candidateItems.filter { it.id in selectedIds }
@@ -39,9 +48,13 @@ data class RagUiState(
 class RagViewModel @Inject constructor(
     private val ragQaService: RagQaService,
     private val modelDownloadManager: ModelDownloadManager,
+    private val reportStore: AiContentReportStore,
+    deviceCapabilityChecker: DeviceCapabilityChecker,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(RagUiState())
+    private val _uiState = MutableStateFlow(
+        RagUiState(deviceRamInfo = deviceCapabilityChecker.getDeviceRamInfo()),
+    )
     val uiState: StateFlow<RagUiState> = _uiState.asStateFlow()
 
     private var generationJob: Job? = null
@@ -58,14 +71,17 @@ class RagViewModel @Inject constructor(
     fun attachContextItems(items: List<IndexedItemEntity>) {
         generationJob?.cancel()
         val limited = items.take(5)
+        val assigned = CitationParser.assignSources(limited)
         _uiState.update {
             it.copy(
                 candidateItems = limited,
                 selectedIds = limited.map { item -> item.id }.toSet(),
-                sources = CitationParser.assignSources(limited),
+                selectedSources = assigned,
+                responseSources = emptyList(),
                 responseText = "",
                 statusMessage = null,
                 errorMessage = null,
+                reportConfirmationMessage = null,
                 isGenerating = false,
             )
         }
@@ -73,6 +89,7 @@ class RagViewModel @Inject constructor(
 
     fun toggleContextItem(itemId: Long) {
         _uiState.update { state ->
+            if (state.isGenerating) return@update state
             val updatedIds = if (itemId in state.selectedIds) {
                 state.selectedIds - itemId
             } else {
@@ -81,7 +98,7 @@ class RagViewModel @Inject constructor(
             val selected = state.candidateItems.filter { it.id in updatedIds }
             state.copy(
                 selectedIds = updatedIds,
-                sources = CitationParser.assignSources(selected),
+                selectedSources = CitationParser.assignSources(selected),
             )
         }
     }
@@ -104,7 +121,9 @@ class RagViewModel @Inject constructor(
                 responseText = "",
                 statusMessage = "Unloading embedder & loading Gemma 4 E2B...",
                 errorMessage = null,
-                sources = assignedSources,
+                reportConfirmationMessage = null,
+                selectedSources = assignedSources,
+                responseSources = assignedSources,
             )
         }
 
@@ -131,7 +150,7 @@ class RagViewModel @Inject constructor(
                                     isGenerating = false,
                                     statusMessage = null,
                                     responseText = event.fullText,
-                                    sources = event.sources,
+                                    responseSources = event.sources,
                                 )
                             }
                         }
@@ -152,6 +171,26 @@ class RagViewModel @Inject constructor(
                 throw ce
             }
         }
+    }
+
+    fun reportResponse(reason: AiReportReason, hideResponse: Boolean) {
+        viewModelScope.launch {
+            reportStore.recordReport(reason)
+            _uiState.update { current ->
+                current.copy(
+                    responseText = if (hideResponse) "" else current.responseText,
+                    reportConfirmationMessage = if (hideResponse) {
+                        "Report saved locally and response hidden. No private files were shared."
+                    } else {
+                        "Report saved locally (${reason.label}). No private files were shared."
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissReportConfirmation() {
+        _uiState.update { it.copy(reportConfirmationMessage = null) }
     }
 
     fun stopGeneration() {

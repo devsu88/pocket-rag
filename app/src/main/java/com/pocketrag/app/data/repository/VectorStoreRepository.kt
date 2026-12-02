@@ -4,6 +4,7 @@ import com.pocketrag.app.data.local.converter.VectorConverters
 import com.pocketrag.app.data.local.dao.IndexedItemDao
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
+import com.pocketrag.app.domain.math.HybridScorer
 import com.pocketrag.app.domain.math.VectorMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -106,8 +107,9 @@ class VectorStoreRepository @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
     /**
-     * Performs fast in-memory dot-product search over L2-normalized stored vectors matching
-     * [embeddingDim], filtering by optional [mediaTypes] and minimum similarity [minScore].
+     * Performs fast in-memory hybrid search combining dot-product similarity over L2-normalized
+     * vectors with an optional lexical boost over title, OCR text, and document snippets when
+     * [rawQuery] is provided.
      */
     suspend fun searchTopK(
         queryVector: FloatArray,
@@ -115,6 +117,7 @@ class VectorStoreRepository @Inject constructor(
         mediaTypes: Set<MediaType>? = null,
         topK: Int = DEFAULT_TOP_K,
         minScore: Float = DEFAULT_MIN_SCORE,
+        rawQuery: String = "",
     ): List<SearchResult> = withContext(Dispatchers.Default) {
         require(queryVector.size == embeddingDim) {
             "Query vector size (${queryVector.size}) must match embeddingDim ($embeddingDim)"
@@ -125,12 +128,65 @@ class VectorStoreRepository @Inject constructor(
             dao.getByDimensionAndTypes(embeddingDim, mediaTypes.toList())
         }
 
+        val useHybrid = rawQuery.isNotBlank()
+        val expectedBytes = embeddingDim * 4
         val scored = ArrayList<SearchResult>(candidates.size)
         for (entity in candidates) {
-            val expectedBytes = embeddingDim * 4
             if (entity.embeddingBlob.size != expectedBytes) continue
             val itemVector = VectorConverters.byteArrayToFloatArray(entity.embeddingBlob)
-            val score = VectorMath.dotProduct(queryVector, itemVector)
+            val semanticScore = VectorMath.dotProduct(queryVector, itemVector)
+            if (useHybrid) {
+                val lexicalScore = HybridScorer.computeLexicalScore(
+                    rawQuery = rawQuery,
+                    title = entity.title,
+                    contentSnippet = entity.contentSnippet,
+                    folderBucket = entity.folderBucket,
+                    mediaType = entity.mediaType,
+                )
+                if (HybridScorer.shouldInclude(semanticScore, lexicalScore, minScore)) {
+                    scored.add(
+                        SearchResult(
+                            item = entity,
+                            score = HybridScorer.combine(semanticScore, lexicalScore),
+                        ),
+                    )
+                }
+            } else if (semanticScore > minScore) {
+                scored.add(SearchResult(item = entity, score = semanticScore))
+            }
+        }
+        scored.sortByDescending { it.score }
+        scored.take(topK)
+    }
+
+    /**
+     * Instant image-to-image / item-to-item visual & semantic similarity search using the
+     * seed item's persisted Room embedding (zero model loading or AI inference required).
+     */
+    suspend fun searchSimilar(
+        seedItem: IndexedItemEntity,
+        mediaTypes: Set<MediaType>? = null,
+        topK: Int = DEFAULT_TOP_K,
+        minScore: Float = DEFAULT_MIN_SCORE,
+    ): List<SearchResult> = withContext(Dispatchers.Default) {
+        val embeddingDim = seedItem.embeddingDim
+        val expectedBytes = embeddingDim * 4
+        if (embeddingDim <= 0 || seedItem.embeddingBlob.size != expectedBytes) {
+            return@withContext emptyList()
+        }
+        val seedVector = VectorConverters.byteArrayToFloatArray(seedItem.embeddingBlob)
+        val candidates = if (mediaTypes.isNullOrEmpty()) {
+            dao.getAllByDimension(embeddingDim)
+        } else {
+            dao.getByDimensionAndTypes(embeddingDim, mediaTypes.toList())
+        }
+
+        val scored = ArrayList<SearchResult>(candidates.size)
+        for (entity in candidates) {
+            if (entity.id == seedItem.id || entity.sourceUri == seedItem.sourceUri) continue
+            if (entity.embeddingBlob.size != expectedBytes) continue
+            val itemVector = VectorConverters.byteArrayToFloatArray(entity.embeddingBlob)
+            val score = VectorMath.dotProduct(seedVector, itemVector)
             if (score > minScore) {
                 scored.add(SearchResult(item = entity, score = score))
             }

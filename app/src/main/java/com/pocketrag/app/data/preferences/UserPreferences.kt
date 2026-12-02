@@ -10,7 +10,9 @@ data class UserPreferences(
     val safFolderUris: Set<String> = emptySet(),
     val indexOnlyWhileCharging: Boolean = false,
     val autoOcrScreenshots: Boolean = true,
-    /** Optional user-provided Hugging Face token for gated model downloads. Never logged. */
+    /** Optional user-provided Hugging Face token (encrypted at rest in DataStore, never logged). */
     val huggingFaceToken: String = "",
     val onboardingDismissed: Boolean = false,
+    /** Whether the user has acknowledged the Gemma Terms of Use & Prohibited Use Policy. */
+    val gemmaTermsAccepted: Boolean = false,
 )

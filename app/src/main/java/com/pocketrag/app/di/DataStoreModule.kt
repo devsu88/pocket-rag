@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.pocketrag.app.data.preferences.AndroidKeystoreSecretCipher
+import com.pocketrag.app.data.preferences.SecretCipher
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -23,4 +25,8 @@ object DataStoreModule {
     @Singleton
     fun providePreferencesDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
         context.pocketRagDataStore
+
+    @Provides
+    @Singleton
+    fun provideSecretCipher(impl: AndroidKeystoreSecretCipher): SecretCipher = impl
 }

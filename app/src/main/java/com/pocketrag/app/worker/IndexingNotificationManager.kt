@@ -17,6 +17,8 @@ import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import com.pocketrag.app.MainActivity
 import com.pocketrag.app.R
+import com.pocketrag.app.ai.ModelId
+import com.pocketrag.app.ui.common.FormatUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -96,11 +98,14 @@ class IndexingNotificationManager @Inject constructor(
 
         const val NOTIFICATION_ID_PROGRESS = 4101
         const val NOTIFICATION_ID_ALERT = 4102
+        const val NOTIFICATION_ID_MODEL_DOWNLOAD_BASE = 4200
+        const val NOTIFICATION_ID_MODEL_ALERT_BASE = 4250
 
         private const val REQ_OPEN_APP = 100
         private const val REQ_PAUSE = 101
         private const val REQ_RESUME = 102
         private const val REQ_RETRY = 103
+        private const val REQ_CANCEL_DOWNLOAD_BASE = 200
     }
 
     fun ensureChannels() {
@@ -109,19 +114,19 @@ class IndexingNotificationManager @Inject constructor(
 
         val progressChannel = NotificationChannel(
             CHANNEL_PROGRESS_ID,
-            "Background Indexing Progress",
+            "Background Progress",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Silent ongoing progress while PocketRAG indexes local files in the background."
+            description = "Silent ongoing progress while PocketRAG indexes files or downloads local AI models."
             setShowBadge(false)
         }
 
         val alertsChannel = NotificationChannel(
             CHANNEL_ALERTS_ID,
-            "Indexing Alerts",
+            "PocketRAG Alerts",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Alerts when offline indexing finishes, pauses, or needs attention."
+            description = "Alerts when offline indexing or local model downloads finish, pause, or need attention."
         }
 
         manager.createNotificationChannel(progressChannel)
@@ -154,6 +159,104 @@ class IndexingNotificationManager @Inject constructor(
             )
         } else {
             ForegroundInfo(NOTIFICATION_ID_PROGRESS, notification)
+        }
+    }
+
+    fun createModelDownloadForegroundInfo(
+        modelId: ModelId,
+        modelName: String,
+        progressPercent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ): ForegroundInfo {
+        ensureChannels()
+        val notificationId = NOTIFICATION_ID_MODEL_DOWNLOAD_BASE + modelId.ordinal
+        val notification = buildModelDownloadNotification(
+            modelId = modelId,
+            modelName = modelName,
+            progressPercent = progressPercent,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                notificationId,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            ForegroundInfo(notificationId, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun updateModelDownloadProgress(
+        modelId: ModelId,
+        modelName: String,
+        progressPercent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+        val notification = buildModelDownloadNotification(
+            modelId = modelId,
+            modelName = modelName,
+            progressPercent = progressPercent,
+            downloadedBytes = downloadedBytes,
+            totalBytes = totalBytes,
+        )
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID_MODEL_DOWNLOAD_BASE + modelId.ordinal, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyModelDownloadCompleted(modelId: ModelId, modelName: String) {
+        cancelModelDownloadNotification(modelId)
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS_ID)
+            .setSmallIcon(R.drawable.ic_stat_pocketrag)
+            .setContentTitle("$modelName ready offline")
+            .setContentText("Local AI weights saved and ready to use without internet.")
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID_MODEL_ALERT_BASE + modelId.ordinal, notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyModelDownloadFailed(modelId: ModelId, modelName: String, reason: String?) {
+        cancelModelDownloadNotification(modelId)
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+        val detail = reason?.take(120)?.takeIf { it.isNotBlank() }
+            ?: "Open PocketRAG to resume the download where it left off."
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS_ID)
+            .setSmallIcon(R.drawable.ic_stat_pocketrag)
+            .setContentTitle("$modelName download paused")
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID_MODEL_ALERT_BASE + modelId.ordinal, notification)
+        }
+    }
+
+    fun cancelModelDownloadNotification(modelId: ModelId) {
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .cancel(NOTIFICATION_ID_MODEL_DOWNLOAD_BASE + modelId.ordinal)
         }
     }
 
@@ -227,7 +330,7 @@ class IndexingNotificationManager @Inject constructor(
                 "Retry",
                 actionPendingIntent(IndexingActionReceiver.ACTION_RETRY, REQ_RETRY),
             )
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_ALERT, notification)
@@ -266,6 +369,38 @@ class IndexingNotificationManager @Inject constructor(
             .build()
     }
 
+    private fun buildModelDownloadNotification(
+        modelId: ModelId,
+        modelName: String,
+        progressPercent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ): Notification {
+        val safePct = progressPercent.coerceIn(0, 100)
+        val detail = if (totalBytes > 0L) {
+            "${FormatUtils.formatBytes(downloadedBytes)} / ${FormatUtils.formatBytes(totalBytes)} ($safePct%) • Safe to close app"
+        } else {
+            "Downloading local AI weights ($safePct%)..."
+        }
+        return NotificationCompat.Builder(context, CHANNEL_PROGRESS_ID)
+            .setSmallIcon(R.drawable.ic_stat_pocketrag)
+            .setContentTitle("Downloading $modelName")
+            .setContentText(detail)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setProgress(100, safePct, totalBytes <= 0L)
+            .setContentIntent(openAppPendingIntent())
+            .addAction(
+                0,
+                "Cancel",
+                cancelModelDownloadPendingIntent(modelId),
+            )
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+    }
+
     private fun openAppPendingIntent(): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -285,6 +420,19 @@ class IndexingNotificationManager @Inject constructor(
         return PendingIntent.getBroadcast(
             context,
             requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun cancelModelDownloadPendingIntent(modelId: ModelId): PendingIntent {
+        val intent = Intent(context, IndexingActionReceiver::class.java).apply {
+            action = IndexingActionReceiver.ACTION_CANCEL_MODEL_DOWNLOAD
+            putExtra(IndexingActionReceiver.EXTRA_MODEL_ID, modelId.name)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REQ_CANCEL_DOWNLOAD_BASE + modelId.ordinal,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

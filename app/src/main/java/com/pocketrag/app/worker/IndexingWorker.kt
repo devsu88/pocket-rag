@@ -202,9 +202,9 @@ class IndexingWorker @AssistedInject constructor(
             throw ce
         } catch (t: Throwable) {
             Log.e(TAG, "Indexing failed: ${t.javaClass.simpleName}")
-            val reason = t.message ?: "Indexing interrupted."
-            progressRepository.markIdle(reason)
-            notificationManager.notifyError(savedCount = newlySavedItems, reason = reason)
+            val safeReason = "Background indexing paused due to a temporary storage or runtime error."
+            progressRepository.markIdle(safeReason)
+            notificationManager.notifyError(savedCount = newlySavedItems, reason = safeReason)
             Result.retry()
         }
     }

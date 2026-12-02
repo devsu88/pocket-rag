@@ -83,3 +83,9 @@
   - `make test` (`./gradlew testDebugUnitTest`) completes with 100% green unit tests.
   - `make lint` (`./gradlew lintDebug`) passes with zero error-level issues.
 - **Independent Verifier Pass:** Run the `verifier` subagent in a fresh context against `spec.md`, `plan.md`, and `REVIEW.md`.
+
+### Step 6 (v1.0 Play Store Readiness & Quick Wins — 2026-12-02)
+- **Build & Security:** `app/build.gradle.kts` (`io.github.devsu88.pocketrag`, `targetSdk = 36`, `play`/`sideload` flavors, R8 + shrinkResources, `SYMBOL_TABLE`, release signing from gitignored `keystore.properties`/env), `app/proguard-rules.pro`, `app/src/sideload/AndroidManifest.xml`, `res/xml/network_security_config.xml`, `res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`, `data/preferences/SecretCipher.kt`.
+- **v1 Quick Wins:** `domain/math/HybridScorer.kt`, `VectorStoreRepository.searchSimilar`, `ui/rag/MarkdownCitationFormatter.kt`, `ai/DeviceCapabilityChecker.kt`, OCR/document Copy + Find Similar in `PhotoPreviewDialog.kt`, live searchable status in `SearchScreen.kt`.
+- **Resilient Downloads:** `worker/ModelDownloadWorker.kt`, `worker/ModelDownloadScheduler.kt`, HTTP `Range` resume & pre-flight `StatFs`/metered checks in `ModelDownloadManager.kt`, Gemma Terms acceptance gate.
+- **Play Policy & Submission Kit:** `ai/AiContentReportStore.kt`, inline Report/Flag & AI disclaimer in `RagAssistantBottomSheet.kt`, About/Privacy/Legal & Gemma Terms in `SettingsScreen.kt`, `docs/privacy-policy.html`, and `docs/play-store/*`.

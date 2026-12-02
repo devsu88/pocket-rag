@@ -1,9 +1,13 @@
 package com.pocketrag.app.ui.search
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,15 +15,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -31,6 +40,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,14 +59,24 @@ import coil.compose.AsyncImage
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.ui.common.FormatUtils
+import kotlinx.coroutines.delay
 
 @Composable
 fun PhotoPreviewDialog(
     item: IndexedItemEntity,
     onDismiss: () -> Unit,
+    onFindSimilar: (IndexedItemEntity) -> Unit,
     onAnalyzeWithAi: (IndexedItemEntity) -> Unit,
 ) {
     val context = LocalContext.current
+    var ocrCopied by remember(item.id) { mutableStateOf(false) }
+
+    LaunchedEffect(ocrCopied) {
+        if (ocrCopied) {
+            delay(1_800L)
+            ocrCopied = false
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -120,19 +144,47 @@ fun PhotoPreviewDialog(
                             .padding(bottom = 12.dp),
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Detected text (On-Device OCR)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.75f),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Detected text (On-Device OCR)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        copyPlainText(context, "OCR text", item.contentSnippet)
+                                        ocrCopied = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (ocrCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (ocrCopied) "Copied" else "Copy text",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = item.contentSnippet,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            SelectionContainer {
+                                Text(
+                                    text = item.contentSnippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -144,18 +196,36 @@ fun PhotoPreviewDialog(
                     FilledTonalButton(
                         onClick = { FormatUtils.shareUri(context, item.sourceUri, item.title) },
                         modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Share")
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Share", maxLines = 1)
                     }
                     FilledTonalButton(
                         onClick = { FormatUtils.openUriExternally(context, item.sourceUri) },
                         modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Open")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Open", maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onFindSimilar(item)
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(Icons.Rounded.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Similar", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -183,6 +253,14 @@ fun DocumentPreviewDialog(
     onAnalyzeWithAi: (IndexedItemEntity) -> Unit,
 ) {
     val context = LocalContext.current
+    var excerptCopied by remember(item.id) { mutableStateOf(false) }
+
+    LaunchedEffect(excerptCopied) {
+        if (excerptCopied) {
+            delay(1_800L)
+            excerptCopied = false
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -226,6 +304,22 @@ fun DocumentPreviewDialog(
                             )
                         }
                     }
+                    IconButton(
+                        onClick = {
+                            copyPlainText(context, item.title, item.contentSnippet)
+                            excerptCopied = true
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (excerptCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = if (excerptCopied) "Copied" else "Copy excerpt",
+                            tint = if (excerptCopied) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -241,15 +335,17 @@ fun DocumentPreviewDialog(
                         .padding(14.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    Text(
-                        text = FormatUtils.highlightSnippet(
-                            snippet = item.contentSnippet,
-                            query = query,
-                            highlightBg = MaterialTheme.colorScheme.primaryContainer,
-                            highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = FormatUtils.highlightSnippet(
+                                snippet = item.contentSnippet,
+                                query = query,
+                                highlightBg = MaterialTheme.colorScheme.primaryContainer,
+                                highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -285,4 +381,9 @@ fun DocumentPreviewDialog(
             }
         }
     }
+}
+
+private fun copyPlainText(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }

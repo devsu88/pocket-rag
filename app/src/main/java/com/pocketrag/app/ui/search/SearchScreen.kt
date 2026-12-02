@@ -34,11 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
@@ -95,6 +97,7 @@ import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.data.repository.SearchResult
 import com.pocketrag.app.ui.common.FormatUtils
+import com.pocketrag.app.ui.common.ModelDownloadPromptDialogs
 import com.pocketrag.app.worker.IndexingProgress
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,7 +198,7 @@ fun SearchScreen(
                         },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (uiState.query.isNotEmpty()) {
+                                if (uiState.hasActiveSearch) {
                                     IconButton(onClick = viewModel::clearQuery) {
                                         Icon(Icons.Rounded.Close, contentDescription = "Clear search")
                                     }
@@ -241,6 +244,44 @@ fun SearchScreen(
                 }
             }
 
+            // Visual similarity banner when searching by photo
+            uiState.similarToItem?.let { seed ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ImageSearch,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Similar to ${seed.title}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = viewModel::clearSimilarSearch,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                }
+            }
+
             if (uiState.errorMessage != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -275,7 +316,7 @@ fun SearchScreen(
                         )
                     }
                 }
-            } else if (uiState.query.isBlank()) {
+            } else if (!uiState.hasActiveSearch) {
                 EmptySearchState(
                     uiState = uiState,
                     onRequestPhotoPermission = {
@@ -292,7 +333,8 @@ fun SearchScreen(
                         }
                     },
                     onPickDocumentFolder = { safFolderLauncher.launch(null) },
-                    onDownloadModel = viewModel::downloadModel,
+                    onDownloadModel = viewModel::requestModelDownload,
+                    onCancelModelDownload = viewModel::cancelModelDownload,
                     onImportModel = { id ->
                         importTargetModelName = id.name
                         modelImportLauncher.launch(arrayOf("*/*"))
@@ -342,6 +384,7 @@ fun SearchScreen(
         PhotoPreviewDialog(
             item = photo,
             onDismiss = { previewPhoto = null },
+            onFindSimilar = { selected -> viewModel.findSimilarTo(selected) },
             onAnalyzeWithAi = { selected -> onAskAi(listOf(selected)) },
         )
     }
@@ -354,6 +397,15 @@ fun SearchScreen(
             onAnalyzeWithAi = { selected -> onAskAi(listOf(selected)) },
         )
     }
+
+    ModelDownloadPromptDialogs(
+        prompt = uiState.pendingDownloadPrompt,
+        onDismiss = viewModel::dismissDownloadPrompt,
+        onAcceptGemmaTerms = viewModel::acceptGemmaTermsAndDownload,
+        onProceedLowRam = viewModel::proceedAfterLowRamAdvisory,
+        onDownloadOnMobileData = { id -> viewModel.confirmDownloadNetwork(id, requireUnmetered = false) },
+        onWaitForWifi = { id -> viewModel.confirmDownloadNetwork(id, requireUnmetered = true) },
+    )
 }
 
 @Composable
@@ -374,14 +426,21 @@ private fun StatusStrip(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val liveSearchHint = if (totalIndexedCount > 0) {
+                    " • %,d searchable now".format(totalIndexedCount)
+                } else {
+                    ""
+                }
                 Text(
                     text = if (indexingProgress.isPaused) {
-                        "Indexing paused (${indexingProgress.percentage}%)"
+                        "Indexing paused (${indexingProgress.percentage}%)$liveSearchHint"
                     } else {
-                        "${indexingProgress.currentStage.ifEmpty { "Indexing" }} • ${indexingProgress.percentage}%"
+                        "${indexingProgress.currentStage.ifEmpty { "Indexing" }} (${indexingProgress.percentage}%)$liveSearchHint"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
@@ -432,6 +491,7 @@ private fun EmptySearchState(
     onRequestNotificationPermission: () -> Unit,
     onPickDocumentFolder: () -> Unit,
     onDownloadModel: (ModelId) -> Unit,
+    onCancelModelDownload: (ModelId) -> Unit,
     onImportModel: (ModelId) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onRecentItemClick: (IndexedItemEntity) -> Unit,
@@ -450,6 +510,7 @@ private fun EmptySearchState(
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onPickDocumentFolder = onPickDocumentFolder,
                     onDownloadModel = onDownloadModel,
+                    onCancelModelDownload = onCancelModelDownload,
                     onImportModel = onImportModel,
                 )
             }
@@ -504,6 +565,7 @@ private fun OnboardingCard(
     onRequestNotificationPermission: () -> Unit,
     onPickDocumentFolder: () -> Unit,
     onDownloadModel: (ModelId) -> Unit,
+    onCancelModelDownload: (ModelId) -> Unit,
     onImportModel: (ModelId) -> Unit,
 ) {
     ElevatedCard(
@@ -535,7 +597,6 @@ private fun OnboardingCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Step 1: Permissions & Folders
             OnboardingStepRow(
                 done = uiState.hasPhotoPermission,
                 title = "1. Grant Photo Library access",
@@ -556,7 +617,7 @@ private fun OnboardingCard(
                 Spacer(Modifier.height(8.dp))
                 OnboardingStepRow(
                     done = uiState.hasNotificationPermission,
-                    title = "Background indexing alerts",
+                    title = "Background indexing & download alerts",
                     actionLabel = if (uiState.hasNotificationPermission) "Enabled" else "Allow Alerts",
                     icon = Icons.Rounded.Notifications,
                     onClick = onRequestNotificationPermission,
@@ -565,29 +626,29 @@ private fun OnboardingCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Step 3: EmbeddingGemma 2 (Required)
             val embedderState = uiState.modelStates[ModelId.EMBEDDING_GEMMA_2] ?: ModelFileState.NotDownloaded
             OnboardingModelRow(
-                title = "3. EmbeddingGemma 2 (~300 MB, Required)",
+                title = "3. EmbeddingGemma 2 (~370 MB, Required)",
                 state = embedderState,
                 onDownload = { onDownloadModel(ModelId.EMBEDDING_GEMMA_2) },
+                onCancel = { onCancelModelDownload(ModelId.EMBEDDING_GEMMA_2) },
                 onImport = { onImportModel(ModelId.EMBEDDING_GEMMA_2) },
             )
 
             Spacer(Modifier.height(10.dp))
 
-            // Step 4: Gemma 4 E2B (Optional)
             val ragState = uiState.modelStates[ModelId.GEMMA_4_E2B] ?: ModelFileState.NotDownloaded
             OnboardingModelRow(
-                title = "4. Gemma 4 E2B (~2.58 GB, Optional AI Q&A)",
+                title = "4. Gemma 4 E2B (~2.41 GB, Optional AI Q&A)",
                 state = ragState,
                 onDownload = { onDownloadModel(ModelId.GEMMA_4_E2B) },
+                onCancel = { onCancelModelDownload(ModelId.GEMMA_4_E2B) },
                 onImport = { onImportModel(ModelId.GEMMA_4_E2B) },
             )
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Models are saved to ${SharedModelFolder.DISPLAY_PATH} so other local AI apps can reuse them.",
+                text = "Downloads continue safely in the background and save to ${SharedModelFolder.DISPLAY_PATH} so other local AI apps can reuse them.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -631,6 +692,7 @@ private fun OnboardingModelRow(
     title: String,
     state: ModelFileState,
     onDownload: () -> Unit,
+    onCancel: () -> Unit,
     onImport: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -652,17 +714,55 @@ private fun OnboardingModelRow(
         }
         Spacer(Modifier.height(6.dp))
         when (state) {
+            is ModelFileState.Queued -> {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (state.waitingForWifi) "Waiting for Wi-Fi..." else "Queued for download...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cancel")
+                    }
+                }
+            }
+
             is ModelFileState.Downloading -> {
                 LinearProgressIndicator(
                     progress = { state.progress },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Downloading ${FormatUtils.formatBytes(state.bytesDownloaded)} / ${FormatUtils.formatBytes(state.totalBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Downloading ${FormatUtils.formatBytes(state.bytesDownloaded)} / ${FormatUtils.formatBytes(state.totalBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cancel")
+                    }
+                }
             }
 
             is ModelFileState.Importing -> {
@@ -864,7 +964,6 @@ private fun PhotoResultTile(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Subtle gradient + date & OCR badge overlay
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

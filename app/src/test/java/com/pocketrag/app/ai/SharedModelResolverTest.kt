@@ -1,8 +1,10 @@
 package com.pocketrag.app.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -42,11 +44,9 @@ class SharedModelResolverTest {
         val sharedDir = tempFolder.newFolder("Download", "LiteRT-LM")
         val privateDir = tempFolder.newFolder("private_models")
 
-        // E.g. downloaded by another app with lowercase / quantization suffix
         val variantFile = File(sharedDir, "gemma-4-e2b-it-int4.litertlm").apply {
             writeBytes(ByteArray(4096) { 7 })
         }
-        // Incomplete .part download must be ignored
         File(sharedDir, "gemma-4-E2B-it.litertlm.part").apply {
             writeBytes(ByteArray(8192) { 9 })
         }
@@ -65,7 +65,7 @@ class SharedModelResolverTest {
 
     @Test
     fun resolve_fallsBackToAppPrivateWhenSharedMissing() {
-        val sharedDir = tempFolder.newFolder("Download", "LiteRT-LM")
+        val sharedDir = File(tempFolder.root, "nonexistent/LiteRT-LM")
         val privateDir = tempFolder.newFolder("private_models")
 
         val privateFile = File(privateDir, ModelRegistry.embeddingGemma2.fileName).apply {
@@ -100,5 +100,58 @@ class SharedModelResolverTest {
         )
 
         assertNull(resolved)
+    }
+
+    @Test
+    fun resolveSafeChild_blocksPathTraversalFromUntrustedDisplayName() {
+        val sharedDir = tempFolder.newFolder("Download", "LiteRT-LM")
+
+        assertNull(SharedModelResolver.resolveSafeChild(sharedDir, "../gemma-4-E2B-it.litertlm"))
+        assertNull(SharedModelResolver.resolveSafeChild(sharedDir, "../../etc/passwd"))
+        assertNull(SharedModelResolver.resolveSafeChild(sharedDir, "sub/gemma-4-E2B-it.litertlm"))
+        assertNull(SharedModelResolver.resolveSafeChild(sharedDir, "..\\gemma-4-E2B-it.litertlm"))
+
+        val valid = SharedModelResolver.resolveSafeChild(sharedDir, "gemma-4-E2B-it.litertlm")
+        assertNotNull(valid)
+        assertEquals(File(sharedDir, "gemma-4-E2B-it.litertlm").canonicalPath, valid!!.canonicalPath)
+    }
+
+    @Test
+    fun downloadPreconditionValidator_checksStorageHeadroomAndMeteredNetwork() {
+        val modelBytes = 1_000_000_000L
+        val partialBytes = 400_000_000L
+
+        val lowSpace = DownloadPreconditionValidator.evaluate(
+            modelSizeBytes = modelBytes,
+            alreadyDownloadedPartBytes = partialBytes,
+            availableBytes = 800_000_000L, // needs 600 MB + 500 MB headroom
+            isMeteredNetwork = false,
+        )
+        assertTrue(lowSpace is DownloadPreconditionResult.InsufficientStorage)
+
+        val metered = DownloadPreconditionValidator.evaluate(
+            modelSizeBytes = modelBytes,
+            alreadyDownloadedPartBytes = partialBytes,
+            availableBytes = 3_000_000_000L,
+            isMeteredNetwork = true,
+        )
+        assertEquals(DownloadPreconditionResult.MeteredNetwork, metered)
+
+        val ready = DownloadPreconditionValidator.evaluate(
+            modelSizeBytes = modelBytes,
+            alreadyDownloadedPartBytes = partialBytes,
+            availableBytes = 3_000_000_000L,
+            isMeteredNetwork = false,
+        )
+        assertEquals(DownloadPreconditionResult.Ready, ready)
+    }
+
+    @Test
+    fun deviceRamInfo_flagsBelow7GbAsNotRecommendedForRag() {
+        val lowRam = DeviceRamInfo.fromTotalRamBytes(5_800_000_000L)
+        assertFalse(lowRam.isRecommendedForRag)
+
+        val pixel8Gb = DeviceRamInfo.fromTotalRamBytes(7_600_000_000L)
+        assertTrue(pixel8Gb.isRecommendedForRag)
     }
 }

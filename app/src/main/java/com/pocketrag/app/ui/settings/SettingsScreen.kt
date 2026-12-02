@@ -1,12 +1,14 @@
 package com.pocketrag.app.ui.settings
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,14 +25,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -50,6 +60,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +74,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -71,6 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pocketrag.app.BuildConfig
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
 import com.pocketrag.app.ai.ModelRegistry
@@ -79,6 +92,7 @@ import com.pocketrag.app.ai.ModelStorageLocation
 import com.pocketrag.app.ai.SharedModelFolder
 import com.pocketrag.app.domain.model.EmbeddingDimension
 import com.pocketrag.app.ui.common.FormatUtils
+import com.pocketrag.app.ui.common.ModelDownloadPromptDialogs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,6 +109,16 @@ fun SettingsScreen(
     var pendingSharedDeleteModel by remember { mutableStateOf<ModelSpec?>(null) }
     var showClearIndexDialog by remember { mutableStateOf(false) }
     var showBucketsDialog by remember { mutableStateOf(false) }
+    var showGemmaTermsDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
+
+    val hasAuthError = uiState.modelStates.values.any { state ->
+        state is ModelFileState.Error &&
+            (state.message.contains("401") || state.message.contains("403"))
+    }
+    var showAdvancedHfToken by rememberSaveable(hasAuthError) {
+        mutableStateOf(hasAuthError || uiState.preferences.huggingFaceToken.isNotBlank())
+    }
     var hfTokenInput by remember(uiState.preferences.huggingFaceToken) {
         mutableStateOf(uiState.preferences.huggingFaceToken)
     }
@@ -168,6 +192,7 @@ fun SettingsScreen(
             SectionHeader("Local AI Models")
             SharedModelsFolderCard(
                 sharedFolderPath = uiState.sharedFolderDisplayPath,
+                supportsAllFilesAccess = uiState.supportsAllFilesAccess,
                 hasDirectAccess = uiState.hasSharedFolderDirectAccess,
                 onRequestDirectAccess = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -185,12 +210,38 @@ fun SettingsScreen(
                 onRescan = viewModel::refreshSharedFolderState,
             )
 
+            if (!uiState.deviceRamInfo.isRecommendedForRag) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Detected ${uiState.deviceRamInfo.formattedTotalRam()} RAM. EmbeddingGemma 2 search runs well; Gemma 4 E2B Q&A works best on 8 GB+ RAM devices.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
+            }
+
             ModelRegistry.all.forEach { spec ->
                 val state = uiState.modelStates[spec.id] ?: ModelFileState.NotDownloaded
                 ModelManagementCard(
                     spec = spec,
                     state = state,
-                    onDownload = { viewModel.downloadModel(spec.id) },
+                    onDownload = { viewModel.requestModelDownload(spec.id) },
                     onCancel = { viewModel.cancelDownload(spec.id) },
                     onImport = {
                         importTargetModelName = spec.id.name
@@ -207,34 +258,54 @@ fun SettingsScreen(
                 )
             }
 
-            // Optional Hugging Face Token for gated Gemma 4 E2B download
+            // Collapsible Advanced Hugging Face Token card (not needed for default public downloads)
             ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Hugging Face Token (Optional)",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Only needed if downloading gated Gemma models directly. Stored locally and never logged.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAdvancedHfToken = !showAdvancedHfToken },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
-                            value = hfTokenInput,
-                            onValueChange = { hfTokenInput = it },
-                            placeholder = { Text("hf_...") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.weight(1f),
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Advanced: Hugging Face Token (Optional)",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "Not required for default models; only needed if downloading gated repos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showAdvancedHfToken) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAdvancedHfToken) "Collapse" else "Expand",
                         )
-                        FilledTonalButton(onClick = { viewModel.saveHuggingFaceToken(hfTokenInput) }) {
-                            Text("Save")
+                    }
+                    if (showAdvancedHfToken) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Encrypted on-device via Android Keystore (AES-GCM) and sent only over HTTPS to huggingface.co.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = hfTokenInput,
+                                onValueChange = { hfTokenInput = it },
+                                placeholder = { Text("hf_...") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilledTonalButton(onClick = { viewModel.saveHuggingFaceToken(hfTokenInput) }) {
+                                Text("Save")
+                            }
                         }
                     }
                 }
@@ -449,15 +520,15 @@ fun SettingsScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Background Indexing Alerts",
+                                text = "Background Indexing & Download Alerts",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
                                 text = if (uiState.hasNotificationPermission) {
-                                    "Enabled • Indexing continues if you close the app and alerts you when done"
+                                    "Enabled • Indexing and model downloads continue if you close the app"
                                 } else {
-                                    "Allow notifications to track progress and get alerted when background indexing finishes"
+                                    "Allow notifications to track progress and get alerted when indexing or downloads finish"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -477,8 +548,152 @@ fun SettingsScreen(
                 }
             }
 
+            // 5. About, Privacy & Legal (Play Store & Gemma license compliance)
+            SectionHeader("About, Privacy & Legal")
+            ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "PocketRAG v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "${BuildConfig.DISTRIBUTION_CHANNEL} • Device RAM: ${uiState.deviceRamInfo.formattedTotalRam()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                    LegalActionRow(
+                        icon = Icons.Rounded.Policy,
+                        title = "Privacy Policy",
+                        subtitle = "Zero cloud upload of photos, documents, OCR, or prompts",
+                        onClick = { openExternalUrl(context, BuildConfig.PRIVACY_POLICY_URL) },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    LegalActionRow(
+                        icon = Icons.Rounded.Gavel,
+                        title = "Gemma Terms & Prohibited Use Policy",
+                        subtitle = "Google Gemma license terms & safety guidelines",
+                        onClick = { showGemmaTermsDialog = true },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    LegalActionRow(
+                        icon = Icons.Rounded.Info,
+                        title = "Open-Source Licenses",
+                        subtitle = "LiteRT-LM, Jetpack Compose, Hilt, Room, Coil, PDFBox, ML Kit",
+                        onClick = { showLicensesDialog = true },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    LegalActionRow(
+                        icon = Icons.Rounded.Email,
+                        title = "Contact Support",
+                        subtitle = BuildConfig.SUPPORT_EMAIL,
+                        onClick = {
+                            openExternalUrl(
+                                context,
+                                "mailto:${BuildConfig.SUPPORT_EMAIL}?subject=${Uri.encode("PocketRAG Support (v${BuildConfig.VERSION_NAME})")}",
+                            )
+                        },
+                    )
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    ModelDownloadPromptDialogs(
+        prompt = uiState.pendingDownloadPrompt,
+        onDismiss = viewModel::dismissDownloadPrompt,
+        onAcceptGemmaTerms = viewModel::acceptGemmaTermsAndDownload,
+        onProceedLowRam = viewModel::proceedAfterLowRamAdvisory,
+        onDownloadOnMobileData = { id -> viewModel.confirmDownloadNetwork(id, requireUnmetered = false) },
+        onWaitForWifi = { id -> viewModel.confirmDownloadNetwork(id, requireUnmetered = true) },
+    )
+
+    if (showGemmaTermsDialog) {
+        AlertDialog(
+            onDismissRequest = { showGemmaTermsDialog = false },
+            title = { Text("Gemma Terms & Prohibited Use") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = "PocketRAG uses Google's Gemma open models (EmbeddingGemma 2 and Gemma 4 E2B) executed locally via Google AI Edge LiteRT-LM.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms and the Gemma Prohibited Use Policy at ai.google.dev/gemma/prohibited_use_policy. You may not use Gemma models to generate illegal, hateful, harassing, sexually explicit, dangerous, or malicious content, or attempt to circumvent safety guardrails.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { openExternalUrl(context, "https://ai.google.dev/gemma/terms") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Gemma Terms", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { openExternalUrl(context, "https://ai.google.dev/gemma/prohibited_use_policy") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Use Policy", maxLines = 1)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showGemmaTermsDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
+    }
+
+    if (showLicensesDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicensesDialog = false },
+            title = { Text("Open-Source Licenses") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "PocketRAG is built with the following libraries and models:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LicenseEntry("Google AI Edge LiteRT-LM", "Apache License 2.0")
+                    LicenseEntry("Google Gemma Models (EmbeddingGemma 2, Gemma 4 E2B)", "Gemma Terms of Use")
+                    LicenseEntry("AndroidX / Jetpack Compose / Room / WorkManager / DataStore", "Apache License 2.0")
+                    LicenseEntry("Dagger Hilt", "Apache License 2.0")
+                    LicenseEntry("Kotlin & Kotlinx Coroutines", "Apache License 2.0")
+                    LicenseEntry("Coil Image Loader", "Apache License 2.0")
+                    LicenseEntry("PDFBox-Android (TomRoush)", "Apache License 2.0")
+                    LicenseEntry("Google ML Kit Text Recognition", "Google APIs Terms of Service")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showLicensesDialog = false }) {
+                    Text("Close")
+                }
+            },
+        )
     }
 
     pendingSharedDeleteModel?.let { targetSpec ->
@@ -596,6 +811,61 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun LegalActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun LicenseEntry(name: String, license: String) {
+    Column {
+        Text(text = name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            text = license,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    runCatching { context.startActivity(intent) }
+}
+
+@Composable
 private fun SectionHeader(title: String) {
     Text(
         text = title,
@@ -647,6 +917,7 @@ private fun ToggleRow(
 @Composable
 private fun SharedModelsFolderCard(
     sharedFolderPath: String,
+    supportsAllFilesAccess: Boolean,
     hasDirectAccess: Boolean,
     onRequestDirectAccess: () -> Unit,
     onRescan: () -> Unit,
@@ -683,17 +954,20 @@ private fun SharedModelsFolderCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = if (hasDirectAccess) {
-                    "Models saved in $sharedFolderPath are shared across PocketRAG and other local AI apps (like Edge Copilot) without duplicating files."
-                } else {
-                    "Downloads are saved to $sharedFolderPath so other local AI apps can import them. Allow direct access to auto-load models placed there by other apps without copying."
+                text = when {
+                    hasDirectAccess ->
+                        "Models saved in $sharedFolderPath are shared across PocketRAG and other local AI apps without duplicating files."
+                    supportsAllFilesAccess ->
+                        "Downloads are saved to $sharedFolderPath so other local AI apps can import them. Allow direct access to auto-load models placed there by other apps without copying."
+                    else ->
+                        "Downloads are saved to $sharedFolderPath using Android Downloads (no broad storage permission required) so other local AI apps can reuse them. You can also import existing .litertlm files below."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!hasDirectAccess) {
+                if (supportsAllFilesAccess && !hasDirectAccess) {
                     FilledTonalButton(onClick = onRequestDirectAccess) {
                         Text("Allow Direct Access")
                     }
@@ -748,6 +1022,26 @@ private fun ModelManagementCard(
             Spacer(Modifier.height(12.dp))
 
             when (state) {
+                is ModelFileState.Queued -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (state.waitingForWifi) "Waiting for Wi-Fi..." else "Queued for download...",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        TextButton(onClick = onCancel) {
+                            Icon(Icons.Rounded.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Cancel")
+                        }
+                    }
+                }
+
                 is ModelFileState.Downloading -> {
                     LinearProgressIndicator(
                         progress = { state.progress },

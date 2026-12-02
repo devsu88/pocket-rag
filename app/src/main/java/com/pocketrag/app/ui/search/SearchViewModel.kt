@@ -5,16 +5,21 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketrag.app.ai.DeviceCapabilityChecker
+import com.pocketrag.app.ai.DownloadPreconditionResult
 import com.pocketrag.app.ai.ModelDownloadManager
 import com.pocketrag.app.ai.ModelId
 import com.pocketrag.app.ai.ModelManager
 import com.pocketrag.app.ai.ModelNotInstalledException
 import com.pocketrag.app.ai.MultimodalEmbedder
+import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.preferences.PreferencesRepository
 import com.pocketrag.app.data.repository.VectorStoreRepository
 import com.pocketrag.app.ingestion.DocumentAndMediaExtractor
+import com.pocketrag.app.ui.common.ModelDownloadPrompt
 import com.pocketrag.app.worker.IndexingNotificationManager
 import com.pocketrag.app.worker.IndexingScheduler
+import com.pocketrag.app.worker.ModelDownloadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -35,14 +40,17 @@ class SearchViewModel @Inject constructor(
     private val vectorStore: VectorStoreRepository,
     private val preferencesRepository: PreferencesRepository,
     private val modelDownloadManager: ModelDownloadManager,
+    private val modelDownloadScheduler: ModelDownloadScheduler,
     private val modelManager: ModelManager,
     private val extractor: DocumentAndMediaExtractor,
     private val indexingScheduler: IndexingScheduler,
     private val notificationManager: IndexingNotificationManager,
+    deviceCapabilityChecker: DeviceCapabilityChecker,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         SearchUiState(
+            deviceRamInfo = deviceCapabilityChecker.getDeviceRamInfo(),
             hasPhotoPermission = extractor.hasPhotoPermission(),
             hasNotificationPermission = notificationManager.hasNotificationPermission(),
         ),
@@ -73,6 +81,7 @@ class SearchViewModel @Inject constructor(
                         hasPhotoPermission = extractor.hasPhotoPermission(),
                         hasNotificationPermission = notificationManager.hasNotificationPermission(),
                         hasSafFolders = prefs.safFolderUris.isNotEmpty(),
+                        gemmaTermsAccepted = prefs.gemmaTermsAccepted,
                     )
                 }
             }.collect {}
@@ -105,13 +114,13 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChange(newQuery: String) {
-        _uiState.update { it.copy(query = newQuery, errorMessage = null) }
+        _uiState.update { it.copy(query = newQuery, similarToItem = null, errorMessage = null) }
         scheduleSearch(debounceMs = 280L)
     }
 
     fun onSearchSubmit(queryOverride: String? = null) {
         if (queryOverride != null) {
-            _uiState.update { it.copy(query = queryOverride, errorMessage = null) }
+            _uiState.update { it.copy(query = queryOverride, similarToItem = null, errorMessage = null) }
         }
         scheduleSearch(debounceMs = 0L)
     }
@@ -121,6 +130,7 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 query = "",
+                similarToItem = null,
                 isSearching = false,
                 results = emptyList(),
                 errorMessage = null,
@@ -128,9 +138,47 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    fun findSimilarTo(seedItem: IndexedItemEntity) {
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                query = "",
+                similarToItem = seedItem,
+                isSearching = true,
+                errorMessage = null,
+            )
+        }
+        searchJob = viewModelScope.launch {
+            try {
+                val filterTypes = _uiState.value.activeFilter.toMediaTypes()
+                val hits = vectorStore.searchSimilar(
+                    seedItem = seedItem,
+                    mediaTypes = filterTypes,
+                )
+                _uiState.update { it.copy(isSearching = false, results = hits) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        errorMessage = t.message ?: "Similarity search failed.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearSimilarSearch() {
+        clearQuery()
+    }
+
     fun onFilterSelected(filter: SearchFilter) {
         _uiState.update { it.copy(activeFilter = filter) }
-        if (_uiState.value.query.isNotBlank()) {
+        val seed = _uiState.value.similarToItem
+        if (seed != null) {
+            findSimilarTo(seed)
+        } else if (_uiState.value.query.isNotBlank()) {
             scheduleSearch(debounceMs = 0L)
         }
     }
@@ -166,11 +214,76 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun downloadModel(id: ModelId) {
+    fun requestModelDownload(id: ModelId) {
+        val state = _uiState.value
+        if (!state.gemmaTermsAccepted) {
+            _uiState.update { it.copy(pendingDownloadPrompt = ModelDownloadPrompt.GemmaTermsRequired(id)) }
+            return
+        }
+        if (id == ModelId.GEMMA_4_E2B && !state.deviceRamInfo.isRecommendedForRag) {
+            _uiState.update {
+                it.copy(pendingDownloadPrompt = ModelDownloadPrompt.LowRamAdvisory(id, state.deviceRamInfo))
+            }
+            return
+        }
+        checkPreconditionsAndStartDownload(id)
+    }
+
+    fun acceptGemmaTermsAndDownload(id: ModelId) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null, gemmaTermsAccepted = true) }
         viewModelScope.launch {
-            val res = modelDownloadManager.downloadModel(id)
-            if (res.isSuccess && id == ModelId.EMBEDDING_GEMMA_2) {
-                indexingScheduler.enqueueIndexing(forceReindex = false)
+            preferencesRepository.setGemmaTermsAccepted(true)
+            val ramInfo = _uiState.value.deviceRamInfo
+            if (id == ModelId.GEMMA_4_E2B && !ramInfo.isRecommendedForRag) {
+                _uiState.update {
+                    it.copy(pendingDownloadPrompt = ModelDownloadPrompt.LowRamAdvisory(id, ramInfo))
+                }
+            } else {
+                checkPreconditionsAndStartDownload(id)
+            }
+        }
+    }
+
+    fun proceedAfterLowRamAdvisory(id: ModelId) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+        checkPreconditionsAndStartDownload(id)
+    }
+
+    fun confirmDownloadNetwork(id: ModelId, requireUnmetered: Boolean) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+        modelDownloadScheduler.enqueueDownload(id = id, requireUnmetered = requireUnmetered)
+    }
+
+    fun dismissDownloadPrompt() {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+    }
+
+    fun cancelModelDownload(id: ModelId) {
+        modelDownloadScheduler.cancelDownload(id)
+    }
+
+    private fun checkPreconditionsAndStartDownload(id: ModelId) {
+        when (val check = modelDownloadManager.checkDownloadPreconditions(id)) {
+            DownloadPreconditionResult.Ready -> {
+                modelDownloadScheduler.enqueueDownload(id = id, requireUnmetered = false)
+            }
+
+            DownloadPreconditionResult.MeteredNetwork -> {
+                _uiState.update {
+                    it.copy(pendingDownloadPrompt = ModelDownloadPrompt.MeteredNetworkConfirm(id))
+                }
+            }
+
+            is DownloadPreconditionResult.InsufficientStorage -> {
+                _uiState.update {
+                    it.copy(
+                        pendingDownloadPrompt = ModelDownloadPrompt.InsufficientStorage(
+                            modelId = id,
+                            requiredBytes = check.requiredBytes,
+                            availableBytes = check.availableBytes,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -204,6 +317,7 @@ class SearchViewModel @Inject constructor(
                     queryVector = queryVector,
                     embeddingDim = targetDim,
                     mediaTypes = filterTypes,
+                    rawQuery = rawQuery,
                 )
                 _uiState.update { it.copy(isSearching = false, results = hits) }
             } catch (ce: CancellationException) {

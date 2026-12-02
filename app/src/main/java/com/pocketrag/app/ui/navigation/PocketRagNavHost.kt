@@ -28,6 +28,7 @@ private object Routes {
 @Composable
 fun PocketRagNavHost() {
     val navController = rememberNavController()
+    val searchViewModel: SearchViewModel = hiltViewModel()
     val ragViewModel: RagViewModel = hiltViewModel()
 
     var showRagSheet by remember { mutableStateOf(false) }
@@ -39,7 +40,6 @@ fun PocketRagNavHost() {
         startDestination = Routes.SEARCH,
     ) {
         composable(Routes.SEARCH) {
-            val searchViewModel: SearchViewModel = hiltViewModel()
             SearchScreen(
                 viewModel = searchViewModel,
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -64,6 +64,7 @@ fun PocketRagNavHost() {
             viewModel = ragViewModel,
             onDismiss = { showRagSheet = false },
             onOpenSettings = {
+                ragViewModel.stopGeneration()
                 showRagSheet = false
                 navController.navigate(Routes.SETTINGS)
             },
@@ -81,6 +82,13 @@ fun PocketRagNavHost() {
         PhotoPreviewDialog(
             item = photo,
             onDismiss = { citedPhoto = null },
+            onFindSimilar = { selected ->
+                citedPhoto = null
+                ragViewModel.stopGeneration()
+                showRagSheet = false
+                navController.popBackStack(Routes.SEARCH, inclusive = false)
+                searchViewModel.findSimilarTo(selected)
+            },
             onAnalyzeWithAi = { selected ->
                 ragViewModel.attachContextItems(listOf(selected))
                 showRagSheet = true

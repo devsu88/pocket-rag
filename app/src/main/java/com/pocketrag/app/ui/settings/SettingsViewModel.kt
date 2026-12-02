@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketrag.app.BuildConfig
+import com.pocketrag.app.ai.DeviceCapabilityChecker
+import com.pocketrag.app.ai.DeviceRamInfo
+import com.pocketrag.app.ai.DownloadPreconditionResult
 import com.pocketrag.app.ai.ModelDownloadManager
 import com.pocketrag.app.ai.ModelFileState
 import com.pocketrag.app.ai.ModelId
@@ -17,9 +21,11 @@ import com.pocketrag.app.data.repository.VectorStoreRepository
 import com.pocketrag.app.domain.model.EmbeddingDimension
 import com.pocketrag.app.ingestion.DocumentAndMediaExtractor
 import com.pocketrag.app.ingestion.MediaBucketInfo
+import com.pocketrag.app.ui.common.ModelDownloadPrompt
 import com.pocketrag.app.worker.IndexingNotificationManager
 import com.pocketrag.app.worker.IndexingProgress
 import com.pocketrag.app.worker.IndexingScheduler
+import com.pocketrag.app.worker.ModelDownloadScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,10 +42,13 @@ data class SettingsUiState(
     val modelStates: Map<ModelId, ModelFileState> = emptyMap(),
     val availableBuckets: List<MediaBucketInfo> = emptyList(),
     val indexingProgress: IndexingProgress = IndexingProgress(),
+    val deviceRamInfo: DeviceRamInfo = DeviceRamInfo(),
     val hasPhotoPermission: Boolean = false,
     val hasNotificationPermission: Boolean = false,
+    val supportsAllFilesAccess: Boolean = BuildConfig.SUPPORTS_ALL_FILES_ACCESS,
     val hasSharedFolderDirectAccess: Boolean = false,
     val sharedFolderDisplayPath: String = SharedModelFolder.DISPLAY_PATH,
+    val pendingDownloadPrompt: ModelDownloadPrompt? = null,
 )
 
 @HiltViewModel
@@ -48,13 +57,17 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val vectorStore: VectorStoreRepository,
     private val modelDownloadManager: ModelDownloadManager,
+    private val modelDownloadScheduler: ModelDownloadScheduler,
     private val modelManager: ModelManager,
     private val extractor: DocumentAndMediaExtractor,
     private val indexingScheduler: IndexingScheduler,
     private val notificationManager: IndexingNotificationManager,
+    deviceCapabilityChecker: DeviceCapabilityChecker,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(deviceRamInfo = deviceCapabilityChecker.getDeviceRamInfo()),
+    )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
@@ -128,17 +141,78 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun downloadModel(id: ModelId) {
+    fun requestModelDownload(id: ModelId) {
+        val state = _uiState.value
+        if (!state.preferences.gemmaTermsAccepted) {
+            _uiState.update { it.copy(pendingDownloadPrompt = ModelDownloadPrompt.GemmaTermsRequired(id)) }
+            return
+        }
+        if (id == ModelId.GEMMA_4_E2B && !state.deviceRamInfo.isRecommendedForRag) {
+            _uiState.update {
+                it.copy(pendingDownloadPrompt = ModelDownloadPrompt.LowRamAdvisory(id, state.deviceRamInfo))
+            }
+            return
+        }
+        checkPreconditionsAndStartDownload(id)
+    }
+
+    fun acceptGemmaTermsAndDownload(id: ModelId) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
         viewModelScope.launch {
-            val res = modelDownloadManager.downloadModel(id)
-            if (res.isSuccess && id == ModelId.EMBEDDING_GEMMA_2) {
-                indexingScheduler.enqueueIndexing(forceReindex = false)
+            preferencesRepository.setGemmaTermsAccepted(true)
+            val ramInfo = _uiState.value.deviceRamInfo
+            if (id == ModelId.GEMMA_4_E2B && !ramInfo.isRecommendedForRag) {
+                _uiState.update {
+                    it.copy(pendingDownloadPrompt = ModelDownloadPrompt.LowRamAdvisory(id, ramInfo))
+                }
+            } else {
+                checkPreconditionsAndStartDownload(id)
             }
         }
     }
 
+    fun proceedAfterLowRamAdvisory(id: ModelId) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+        checkPreconditionsAndStartDownload(id)
+    }
+
+    fun confirmDownloadNetwork(id: ModelId, requireUnmetered: Boolean) {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+        modelDownloadScheduler.enqueueDownload(id = id, requireUnmetered = requireUnmetered)
+    }
+
+    fun dismissDownloadPrompt() {
+        _uiState.update { it.copy(pendingDownloadPrompt = null) }
+    }
+
     fun cancelDownload(id: ModelId) {
-        modelDownloadManager.cancelTransfer(id)
+        modelDownloadScheduler.cancelDownload(id)
+    }
+
+    private fun checkPreconditionsAndStartDownload(id: ModelId) {
+        when (val check = modelDownloadManager.checkDownloadPreconditions(id)) {
+            DownloadPreconditionResult.Ready -> {
+                modelDownloadScheduler.enqueueDownload(id = id, requireUnmetered = false)
+            }
+
+            DownloadPreconditionResult.MeteredNetwork -> {
+                _uiState.update {
+                    it.copy(pendingDownloadPrompt = ModelDownloadPrompt.MeteredNetworkConfirm(id))
+                }
+            }
+
+            is DownloadPreconditionResult.InsufficientStorage -> {
+                _uiState.update {
+                    it.copy(
+                        pendingDownloadPrompt = ModelDownloadPrompt.InsufficientStorage(
+                            modelId = id,
+                            requiredBytes = check.requiredBytes,
+                            availableBytes = check.availableBytes,
+                        ),
+                    )
+                }
+            }
+        }
     }
 
     fun importModel(id: ModelId, uri: Uri) {

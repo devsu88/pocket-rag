@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PocketRAG — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #f7f9fa;
+      --card: #ffffff;
+      --text: #1b2226;
+      --muted: #526069;
+      --accent: #006a6a;
+      --border: #dfe6e9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101416;
+        --card: #181e21;
+        --text: #e6ecee;
+        --muted: #a1b0b8;
+        --accent: #4fd8d8;
+        --border: #2a343a;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+    }
+    h1 { margin-top: 0; color: var(--accent); font-size: 1.9rem; }
+    h2 { margin-top: 28px; font-size: 1.25rem; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    p, li { color: var(--text); }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 24px; }
+    .callout {
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin: 16px 0;
+    }
+    a { color: var(--accent); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PocketRAG Privacy Policy</h1>
+    <p class="meta">
+      <strong>Application ID:</strong> <code>io.github.devsu88.pocketrag</code><br />
+      <strong>Developer:</strong> devsu88<br />
+      <strong>Effective Date:</strong> December 2, 2026<br />
+      <strong>Contact:</strong> <a href="mailto:developer.su120188@gmail.com">developer.su120188@gmail.com</a>
+    </p>
+
+    <div class="callout">
+      <strong>Core Privacy Guarantee:</strong> PocketRAG processes your photos, screenshots, OCR text,
+      PDF/text documents, search queries, vector embeddings, and AI Q&amp;A prompts <strong>100% locally on your device</strong>.
+      None of your personal files or queries are ever uploaded to our servers or any cloud AI service.
+    </div>
+
+    <h2>1. Personal Files &amp; On-Device Processing</h2>
+    <p>PocketRAG does not require an account and operates without a developer backend server.</p>
+    <ul>
+      <li><strong>Photos &amp; Screenshots:</strong> Read locally via Android <code>MediaStore</code> to generate vector embeddings and on-device OCR text stored in a local SQLite database inside app-private storage.</li>
+      <li><strong>Documents (PDF, TXT, Markdown):</strong> Read locally only from folders you explicitly select through Android's Storage Access Framework (SAF).</li>
+      <li><strong>Search &amp; AI Q&amp;A:</strong> Both semantic search (EmbeddingGemma 2) and optional multimodal Q&amp;A (Gemma 4 E2B) execute entirely on-device using Google AI Edge LiteRT-LM.</li>
+      <li><strong>Cloud Backup Excluded:</strong> PocketRAG explicitly disables Android cloud backup and device-to-device data extraction (<code>allowBackup="false"</code>) for its local database, preferences, and model weights.</li>
+    </ul>
+
+    <h2>2. Network Access &amp; Optional Model Downloads</h2>
+    <p>Network access (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>) is strictly limited to:</p>
+    <ul>
+      <li><strong>User-Initiated Model Downloads:</strong> Downloading open-weight <code>.litertlm</code> AI model files over HTTPS (e.g., from Hugging Face) into local storage (<code>Downloads/LiteRT-LM</code> or app-private storage). No user files or queries are transmitted.</li>
+      <li><strong>Optional Hugging Face Token:</strong> If you optionally enter a Hugging Face access token in Settings → Advanced, it is encrypted on-device using Android Keystore (AES-256-GCM), never logged, and sent only over HTTPS to <code>huggingface.co</code> when downloading gated models.</li>
+    </ul>
+
+    <h2>3. Third-Party SDK Diagnostics (Google ML Kit)</h2>
+    <p>
+      PocketRAG uses <strong>Google ML Kit Text Recognition</strong> to perform offline Optical Character Recognition (OCR)
+      on screenshots and scanned PDF pages. While all image and text processing happens strictly on-device and images/text
+      are <strong>never</strong> transmitted off your device, the Google ML Kit SDK automatically collects limited anonymous
+      technical diagnostics via Google DataTransport (such as app version, device model, OS version, hardware accelerator availability,
+      and a per-installation diagnostic identifier) encrypted in transit to Google for SDK reliability and performance diagnostics.
+    </p>
+
+    <h2>4. In-App AI Response Reporting</h2>
+    <p>
+      When you flag an AI response using the in-app Report tool, PocketRAG stores only an anonymized category counter and timestamp
+      locally on your device. No photos, documents, prompts, or generated text are transmitted unless you explicitly choose to open
+      your email app to send feedback to <a href="mailto:developer.su120188@gmail.com">developer.su120188@gmail.com</a>.
+    </p>
+
+    <h2>5. Permissions Used</h2>
+    <ul>
+      <li><strong>Photos (<code>READ_MEDIA_IMAGES</code> / legacy <code>READ_EXTERNAL_STORAGE</code>):</strong> Required to build and search your local offline photo and receipt index.</li>
+      <li><strong>Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Optional; shows silent background indexing/download progress and completion alerts (notifications never display filenames or personal content).</li>
+      <li><strong>Foreground Service (<code>FOREGROUND_SERVICE_DATA_SYNC</code>):</strong> Keeps long-running local indexing and large model downloads alive safely if you switch apps.</li>
+    </ul>
+
+    <h2>6. Data Control &amp; Deletion</h2>
+    <p>You have full control over all local data at any time:</p>
+    <ul>
+      <li>Tap <strong>Clear index</strong> in Settings to erase all stored embeddings and OCR snippets immediately (original photos and documents are never modified).</li>
+      <li>Remove individual SAF document folders, delete downloaded <code>.litertlm</code> models, or revoke permissions in Android Settings.</li>
+      <li>Uninstalling PocketRAG permanently deletes its local SQLite database and encrypted preferences.</li>
+    </ul>
+
+    <h2>7. Children's Privacy</h2>
+    <p>
+      PocketRAG is not directed to children under 13 years of age (or the applicable age of digital consent in your jurisdiction)
+      and does not knowingly collect personal information from children.
+    </p>
+
+    <h2>8. Changes &amp; Contact</h2>
+    <p>
+      We may update this Privacy Policy as PocketRAG evolves. Updates will be posted on this page with an updated effective date.
+      For questions or privacy requests, contact <a href="mailto:developer.su120188@gmail.com">developer.su120188@gmail.com</a>
+      or visit <a href="https://github.com/devsu88/pocket-rag">github.com/devsu88/pocket-rag</a>.
+    </p>
+  </main>
+</body>
+</html>

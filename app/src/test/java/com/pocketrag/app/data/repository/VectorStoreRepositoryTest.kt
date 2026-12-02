@@ -19,16 +19,18 @@ class VectorStoreRepositoryTest {
         mediaType: MediaType,
         vector: FloatArray,
         title: String = "Item $id",
+        snippet: String = "Snippet $id",
+        sourceUri: String = "content://media/$id",
     ): IndexedItemEntity {
         val norm = VectorMath.l2Normalize(vector)
         return IndexedItemEntity(
             id = id,
-            sourceUri = "content://media/$id",
+            sourceUri = sourceUri,
             chunkIndex = 0,
             folderBucket = "Camera",
             mediaType = mediaType,
             title = title,
-            contentSnippet = "Snippet $id",
+            contentSnippet = snippet,
             pageNumber = if (mediaType == MediaType.DOCUMENT_CHUNK) 1 else null,
             timestamp = 1_700_000_000_000L + id,
             embeddingDim = norm.size,
@@ -62,7 +64,6 @@ class VectorStoreRepositoryTest {
     fun `searchTopK filters by mediaType and isolates mismatched embedding blob dimensions`() = runTest {
         val dao = mockk<IndexedItemDao>()
         val matchingDoc = entity(10, MediaType.DOCUMENT_CHUNK, floatArrayOf(1f, 0f, 0f, 0f), "Contract")
-        // Simulate a corrupted/mismatched blob length (2 floats instead of 4)
         val mismatchedDimEntity = matchingDoc.copy(
             id = 11,
             embeddingBlob = VectorConverters.floatArrayToByteArray(floatArrayOf(1f, 0f)),
@@ -85,5 +86,55 @@ class VectorStoreRepositoryTest {
         assertEquals(1, results.size)
         assertEquals(10L, results[0].item.id)
         assertEquals(MediaType.DOCUMENT_CHUNK, results[0].item.mediaType)
+    }
+
+    @Test
+    fun `hybrid searchTopK admits exact lexical invoice match even with low semantic score`() = runTest {
+        val dao = mockk<IndexedItemDao>()
+        val invoiceReceipt = entity(
+            id = 20,
+            mediaType = MediaType.SCREENSHOT_OCR,
+            vector = floatArrayOf(0.25f, 0.968f, 0f, 0f),
+            title = "Receipt_Dec.png",
+            snippet = "Invoice INV-2026-991 Total 120 EUR",
+        )
+        val unrelated = entity(
+            id = 21,
+            mediaType = MediaType.IMAGE,
+            vector = floatArrayOf(0.25f, 0.968f, 0f, 0f),
+            title = "Beach.jpg",
+            snippet = "Photo in Camera",
+        )
+        coEvery { dao.getAllByDimension(4) } returns listOf(invoiceReceipt, unrelated)
+
+        val repo = VectorStoreRepository(dao, DatabaseSizeProvider { 1024L })
+        val query = VectorMath.l2Normalize(floatArrayOf(1f, 0f, 0f, 0f))
+
+        val results = repo.searchTopK(
+            queryVector = query,
+            embeddingDim = 4,
+            rawQuery = "INV-2026-991",
+            minScore = 0.35f,
+        )
+
+        assertEquals(1, results.size)
+        assertEquals(20L, results[0].item.id)
+    }
+
+    @Test
+    fun `searchSimilar excludes seed item and duplicate sourceUri while ranking similar photos`() = runTest {
+        val dao = mockk<IndexedItemDao>()
+        val seed = entity(1, MediaType.IMAGE, floatArrayOf(1f, 0f, 0f, 0f), "Sunset 1", sourceUri = "content://media/1")
+        val duplicateChunk = entity(2, MediaType.IMAGE, floatArrayOf(1f, 0f, 0f, 0f), "Sunset dup", sourceUri = "content://media/1")
+        val verySimilar = entity(3, MediaType.IMAGE, floatArrayOf(0.95f, 0.31f, 0f, 0f), "Sunset 2")
+        val moderatelySimilar = entity(4, MediaType.IMAGE, floatArrayOf(0.6f, 0.8f, 0f, 0f), "Beach")
+        val unrelated = entity(5, MediaType.IMAGE, floatArrayOf(0f, 1f, 0f, 0f), "Whiteboard")
+        coEvery { dao.getAllByDimension(4) } returns listOf(seed, duplicateChunk, verySimilar, moderatelySimilar, unrelated)
+
+        val repo = VectorStoreRepository(dao, DatabaseSizeProvider { 1024L })
+        val results = repo.searchSimilar(seedItem = seed, topK = 5, minScore = 0.35f)
+
+        assertEquals(listOf(3L, 4L), results.map { it.item.id })
+        assertTrue(results[0].score > results[1].score)
     }
 }
