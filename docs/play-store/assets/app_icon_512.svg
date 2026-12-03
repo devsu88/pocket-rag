@@ -58,8 +58,8 @@
     <line x1="59.5" y1="64.5" x2="68.5" y2="73.5" stroke="url(#handleGrad)" stroke-width="4.4" stroke-linecap="round"/>
     <!-- Lens tint & ring -->
     <circle cx="51.5" cy="56.5" r="10.5" fill="#2DD4BF" fill-opacity="0.22" stroke="#FFFFFF" stroke-width="3.2"/>
-    <!-- Center 4-point AI Sparkle -->
-    <path d="M51.5,49.8 L53.3,54.7 L58.2,56.5 L53.3,58.3 L51.5,63.2 L49.7,58.3 L44.8,56.5 L49.7,54.7 Z" fill="url(#sparkGrad)"/>
+    <!-- Subtle curved glass reflection inside lens -->
+    <path d="M45.5,53.5 A6.8,6.8 0,0 1,51.8 49.8" fill="none" stroke="#A7F3D0" stroke-opacity="0.65" stroke-width="1.9" stroke-linecap="round"/>
     <!-- Accent micro-sparkle -->
     <path d="M68,42 L69.1,44.9 L72,46 L69.1,47.1 L68,50 L66.9,47.1 L64,46 L66.9,44.9 Z" fill="#C4B5FD"/>
   </g>

@@ -28,11 +28,6 @@
         android:strokeLineCap="round"
         android:strokeWidth="4.2" />
 
-    <!-- Center AI sparkle -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M51.5,50.2 L53.1,54.9 L57.8,56.5 L53.1,58.1 L51.5,62.8 L49.9,58.1 L45.2,56.5 L49.9,54.9 Z" />
-
     <!-- Micro sparkle -->
     <path
         android:fillColor="#FFFFFFFF"

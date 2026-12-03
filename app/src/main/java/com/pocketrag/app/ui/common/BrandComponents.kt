@@ -99,11 +99,17 @@ fun PocketRagBrandMark(
                 cap = StrokeCap.Round,
             )
 
-            // 4-point AI sparkle inside lens
-            val sx = lensCenter.x
-            val sy = lensCenter.y
-            val sr = lensRadius * 0.56f
-            val inner = sr * 0.30f
+            // Subtle glass highlight dot inside lens
+            drawCircle(
+                color = AuroraTeal.copy(alpha = 0.25f),
+                radius = lensRadius * 0.78f,
+                center = lensCenter,
+            )
+            // Accent micro-sparkle top-right of pocket
+            val sx = w * 0.74f
+            val sy = h * 0.34f
+            val sr = w * 0.07f
+            val inner = sr * 0.32f
             val sparkle = Path().apply {
                 moveTo(sx, sy - sr)
                 lineTo(sx + inner, sy - inner)
@@ -117,7 +123,7 @@ fun PocketRagBrandMark(
             }
             drawPath(
                 path = sparkle,
-                brush = Brush.linearGradient(listOf(Color.White, AuroraViolet)),
+                color = AuroraViolet,
             )
         }
     }
