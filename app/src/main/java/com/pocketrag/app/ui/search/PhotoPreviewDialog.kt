@@ -3,6 +3,7 @@ package com.pocketrag.app.ui.search
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -59,6 +61,8 @@ import coil.compose.AsyncImage
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.ui.common.FormatUtils
+import com.pocketrag.app.ui.common.IconBadge
+import com.pocketrag.app.ui.theme.AuroraTeal
 import kotlinx.coroutines.delay
 
 @Composable
@@ -84,7 +88,7 @@ fun PhotoPreviewDialog(
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Color.Black.copy(alpha = 0.94f),
+            color = Color(0xF7070B12),
         ) {
             Column(
                 modifier = Modifier
@@ -106,15 +110,23 @@ fun PhotoPreviewDialog(
                         Text(
                             text = "${item.folderBucket} • ${FormatUtils.formatShortDate(item.timestamp)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.7f),
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close preview",
-                            tint = Color.White,
-                        )
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.12f),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close preview",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 
@@ -122,7 +134,7 @@ fun PhotoPreviewDialog(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
@@ -131,14 +143,15 @@ fun PhotoPreviewDialog(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(18.dp)),
                     )
                 }
 
                 if (item.mediaType == MediaType.SCREENSHOT_OCR && item.contentSnippet.isNotBlank()) {
                     Surface(
-                        color = Color.White.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF121C29),
+                        border = BorderStroke(1.dp, AuroraTeal.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 12.dp),
@@ -151,7 +164,7 @@ fun PhotoPreviewDialog(
                                 Text(
                                     text = "Detected text (On-Device OCR)",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.75f),
+                                    color = AuroraTeal,
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(
@@ -164,13 +177,13 @@ fun PhotoPreviewDialog(
                                     Icon(
                                         imageVector = if (ocrCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = AuroraTeal,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = if (ocrCopied) "Copied" else "Copy text",
-                                        color = Color.White,
+                                        color = AuroraTeal,
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }
@@ -180,7 +193,7 @@ fun PhotoPreviewDialog(
                                 Text(
                                     text = item.contentSnippet,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White,
+                                    color = Color.White.copy(alpha = 0.92f),
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -195,6 +208,7 @@ fun PhotoPreviewDialog(
                 ) {
                     FilledTonalButton(
                         onClick = { FormatUtils.shareUri(context, item.sourceUri, item.title) },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
@@ -204,6 +218,7 @@ fun PhotoPreviewDialog(
                     }
                     FilledTonalButton(
                         onClick = { FormatUtils.openUriExternally(context, item.sourceUri) },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
@@ -220,6 +235,7 @@ fun PhotoPreviewDialog(
                             onDismiss()
                             onFindSimilar(item)
                         },
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     ) {
@@ -234,6 +250,7 @@ fun PhotoPreviewDialog(
                         onDismiss()
                         onAnalyzeWithAi(item)
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
@@ -264,8 +281,9 @@ fun DocumentPreviewDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -274,10 +292,10 @@ fun DocumentPreviewDialog(
                     .padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                    IconBadge(
+                        icon = Icons.Rounded.Description,
+                        size = 40.dp,
+                        iconSize = 20.dp,
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -324,27 +342,30 @@ fun DocumentPreviewDialog(
 
                 Spacer(Modifier.height(12.dp))
 
-                Box(
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(14.dp),
-                        )
-                        .padding(14.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 260.dp),
                 ) {
-                    SelectionContainer {
-                        Text(
-                            text = FormatUtils.highlightSnippet(
-                                snippet = item.contentSnippet,
-                                query = query,
-                                highlightBg = MaterialTheme.colorScheme.primaryContainer,
-                                highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = FormatUtils.highlightSnippet(
+                                    snippet = item.contentSnippet,
+                                    query = query,
+                                    highlightBg = MaterialTheme.colorScheme.primaryContainer,
+                                    highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
 
@@ -360,18 +381,20 @@ fun DocumentPreviewDialog(
                     Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = { FormatUtils.openUriExternally(context, item.sourceUri) },
+                        shape = RoundedCornerShape(12.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("Open original")
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = {
                         onDismiss()
                         onAnalyzeWithAi(item)
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null)

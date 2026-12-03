@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <defs>
+    <linearGradient id="fgBg" x1="0" y1="0" x2="1024" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#060A12"/>
+      <stop offset="50%" stop-color="#0B1826"/>
+      <stop offset="100%" stop-color="#131630"/>
+    </linearGradient>
+    <radialGradient id="fgGlowTeal" cx="260" cy="110" r="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0B1826" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fgGlowViolet" cx="840" cy="390" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#131630" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fgIconCard" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E2236"/>
+      <stop offset="100%" stop-color="#191E40"/>
+    </linearGradient>
+    <linearGradient id="fgAccentLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+    <linearGradient id="fgCardFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132131"/>
+      <stop offset="100%" stop-color="#0F1826"/>
+    </linearGradient>
+    <linearGradient id="fgPhoto1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E7490"/>
+      <stop offset="50%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="fgPhoto2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#4C1D95"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1024" height="500" fill="url(#fgBg)"/>
+  <rect width="1024" height="500" fill="url(#fgGlowTeal)"/>
+  <rect width="1024" height="500" fill="url(#fgGlowViolet)"/>
+
+  <!-- Subtle architectural dot-grid texture -->
+  <g opacity="0.08" fill="#94A3B8">
+    <circle cx="620" cy="44" r="1.5"/><circle cx="660" cy="44" r="1.5"/><circle cx="700" cy="44" r="1.5"/><circle cx="740" cy="44" r="1.5"/><circle cx="780" cy="44" r="1.5"/><circle cx="820" cy="44" r="1.5"/><circle cx="860" cy="44" r="1.5"/><circle cx="900" cy="44" r="1.5"/><circle cx="940" cy="44" r="1.5"/><circle cx="980" cy="44" r="1.5"/>
+    <circle cx="620" cy="84" r="1.5"/><circle cx="660" cy="84" r="1.5"/><circle cx="700" cy="84" r="1.5"/><circle cx="740" cy="84" r="1.5"/><circle cx="780" cy="84" r="1.5"/><circle cx="820" cy="84" r="1.5"/><circle cx="860" cy="84" r="1.5"/><circle cx="900" cy="84" r="1.5"/><circle cx="940" cy="84" r="1.5"/><circle cx="980" cy="84" r="1.5"/>
+    <circle cx="620" cy="424" r="1.5"/><circle cx="660" cy="424" r="1.5"/><circle cx="700" cy="424" r="1.5"/><circle cx="740" cy="424" r="1.5"/><circle cx="780" cy="424" r="1.5"/><circle cx="820" cy="424" r="1.5"/><circle cx="860" cy="424" r="1.5"/><circle cx="900" cy="424" r="1.5"/><circle cx="940" cy="424" r="1.5"/><circle cx="980" cy="424" r="1.5"/>
+    <circle cx="620" cy="464" r="1.5"/><circle cx="660" cy="464" r="1.5"/><circle cx="700" cy="464" r="1.5"/><circle cx="740" cy="464" r="1.5"/><circle cx="780" cy="464" r="1.5"/><circle cx="820" cy="464" r="1.5"/><circle cx="860" cy="464" r="1.5"/><circle cx="900" cy="464" r="1.5"/><circle cx="940" cy="464" r="1.5"/><circle cx="980" cy="464" r="1.5"/>
+  </g>
+
+  <!-- LEFT COLUMN: Brand Emblem + Headline + Feature Pills -->
+  <g transform="translate(64, 72)">
+    <!-- Emblem squircle -->
+    <g filter="url(#cardShadow)">
+      <rect width="84" height="84" rx="22" fill="url(#fgIconCard)" stroke="#2DD4BF" stroke-opacity="0.45" stroke-width="1.5"/>
+      <g transform="translate(42, 42) scale(0.95) translate(-54, -54.5)">
+        <path d="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z" fill="#133D4F" stroke="#2DD4BF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="59.5" y1="64.5" x2="68.5" y2="73.5" stroke="#38BDF8" stroke-width="4.4" stroke-linecap="round"/>
+        <circle cx="51.5" cy="56.5" r="10.5" fill="#2DD4BF" fill-opacity="0.22" stroke="#FFFFFF" stroke-width="3.2"/>
+        <path d="M51.5,49.8 L53.3,54.7 L58.2,56.5 L53.3,58.3 L51.5,63.2 L49.7,58.3 L44.8,56.5 L49.7,54.7 Z" fill="#FFFFFF"/>
+        <path d="M68,42 L69.1,44.9 L72,46 L69.1,47.1 L68,50 L66.9,47.1 L64,46 L66.9,44.9 Z" fill="#C4B5FD"/>
+      </g>
+    </g>
+
+    <!-- Brand wordmark -->
+    <text x="104" y="42" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="42" font-weight="700" fill="#F8FAFC" letter-spacing="-0.8">PocketRAG</text>
+    <!-- Live privacy badge -->
+    <g transform="translate(104, 54)">
+      <rect width="224" height="28" rx="14" fill="#122634" stroke="#2DD4BF" stroke-opacity="0.4" stroke-width="1"/>
+      <circle cx="16" cy="14" r="4.5" fill="#34D399"/>
+      <text x="29" y="18.5" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="13" font-weight="600" fill="#A7F3D0">100% Offline • On-Device</text>
+    </g>
+
+    <!-- Hero Tagline -->
+    <text x="0" y="148" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="34" font-weight="700" fill="#FFFFFF" letter-spacing="-0.5">Search Photos, Receipts</text>
+    <text x="0" y="190" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="34" font-weight="700" fill="url(#fgAccentLine)" letter-spacing="-0.5">&amp; PDFs with Local AI</text>
+
+    <text x="0" y="232" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="16" fill="#94A3B8">Private multimodal semantic search &amp; Gemma 4 Q&amp;A.</text>
+    <text x="0" y="256" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="16" fill="#94A3B8">Zero cloud uploads. No account. Powered by LiteRT-LM.</text>
+
+    <!-- Feature Chips Row -->
+    <g transform="translate(0, 290)">
+      <rect width="144" height="36" rx="18" fill="#132232" stroke="#334155" stroke-width="1"/>
+      <text x="72" y="22.5" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">Photos + OCR</text>
+
+      <rect x="156" width="142" height="36" rx="18" fill="#132232" stroke="#334155" stroke-width="1"/>
+      <text x="227" y="22.5" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">PDF &amp; Docs</text>
+
+      <rect x="310" width="148" height="36" rx="18" fill="#231942" stroke="#A78BFA" stroke-opacity="0.5" stroke-width="1"/>
+      <text x="384" y="22.5" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="13" font-weight="600" fill="#DDD6FE">Gemma 4 RAG</text>
+    </g>
+  </g>
+
+  <!-- RIGHT COLUMN: Stylized Floating App UI Showcase -->
+  <g transform="translate(576, 46)" filter="url(#cardShadow)">
+    <!-- Phone Frame Card -->
+    <rect width="384" height="408" rx="30" fill="#0B111A" stroke="#2DD4BF" stroke-opacity="0.35" stroke-width="1.5"/>
+
+    <!-- Search Pill -->
+    <rect x="20" y="22" width="344" height="46" rx="23" fill="#152030" stroke="#2DD4BF" stroke-opacity="0.65" stroke-width="1.2"/>
+    <circle cx="44" cy="45" r="7" fill="none" stroke="#2DD4BF" stroke-width="2"/>
+    <line x1="49" y1="50" x2="54" y2="55" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round"/>
+    <text x="66" y="50" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="14" fill="#E2E8F0">Receipts &amp; beach trip 2026</text>
+
+    <!-- Photo Result Tiles -->
+    <rect x="20" y="84" width="166" height="114" rx="16" fill="url(#fgPhoto1)"/>
+    <!-- Stylized sun & wave lines inside photo tile -->
+    <circle cx="146" cy="112" r="14" fill="#FDE68A" fill-opacity="0.85"/>
+    <path d="M20,166 Q65,148 108,164 T186,158 L186,198 L20,198 Z" fill="#082F49" fill-opacity="0.55"/>
+    <rect x="136" y="170" width="40" height="20" rx="8" fill="#000000" fill-opacity="0.65"/>
+    <text x="156" y="184" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#2DD4BF">94%</text>
+
+    <rect x="198" y="84" width="166" height="114" rx="16" fill="url(#fgPhoto2)"/>
+    <!-- Stylized receipt lines inside OCR tile -->
+    <rect x="220" y="102" width="84" height="8" rx="4" fill="#E2E8F0" fill-opacity="0.7"/>
+    <rect x="220" y="118" width="118" height="6" rx="3" fill="#94A3B8" fill-opacity="0.5"/>
+    <rect x="220" y="132" width="102" height="6" rx="3" fill="#94A3B8" fill-opacity="0.5"/>
+    <rect x="220" y="148" width="66" height="8" rx="4" fill="#2DD4BF" fill-opacity="0.8"/>
+    <rect x="314" y="92" width="40" height="19" rx="7" fill="#000000" fill-opacity="0.68"/>
+    <text x="334" y="105" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="10" font-weight="700" fill="#2DD4BF">OCR</text>
+    <rect x="314" y="170" width="40" height="20" rx="8" fill="#000000" fill-opacity="0.65"/>
+    <text x="334" y="184" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#2DD4BF">89%</text>
+
+    <!-- Document Result Card -->
+    <rect x="20" y="212" width="344" height="68" rx="16" fill="url(#fgCardFill)" stroke="#334155" stroke-width="1"/>
+    <rect x="34" y="228" width="34" height="34" rx="10" fill="#0D3D47"/>
+    <text x="51" y="250" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#2DD4BF">PDF</text>
+    <text x="78" y="241" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="13.5" font-weight="700" fill="#F1F5F9">Hotel_Invoice_2026.pdf</text>
+    <text x="78" y="261" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="12" fill="#94A3B8">Page 2 • Total paid EUR 340.00</text>
+
+    <!-- Local AI Cited Answer Card -->
+    <rect x="20" y="294" width="344" height="94" rx="18" fill="#141830" stroke="#A78BFA" stroke-opacity="0.5" stroke-width="1.2"/>
+    <text x="36" y="317" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="12" font-weight="700" fill="#C4B5FD">✦ Offline AI Answer (Gemma 4 E2B)</text>
+    <text x="36" y="340" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="12.5" fill="#E2E8F0">Your beach trip invoice totaled EUR 340</text>
+    <text x="36" y="360" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="12.5" fill="#E2E8F0">and matches 2 seaside photos on device.</text>
+    <!-- Citation Pills -->
+    <rect x="36" y="368" width="58" height="16" rx="6" fill="#0D3D47"/>
+    <text x="65" y="380" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="10" font-weight="700" fill="#5EEAD4">[Doc 1]</text>
+    <rect x="102" y="368" width="68" height="16" rx="6" fill="#0D3D47"/>
+    <text x="136" y="380" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, sans-serif" font-size="10" font-weight="700" fill="#5EEAD4">[Photo 1]</text>
+  </g>
+</svg>

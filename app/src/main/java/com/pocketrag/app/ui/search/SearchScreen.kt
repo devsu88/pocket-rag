@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,9 +30,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -41,33 +45,33 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ImageSearch
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,10 +83,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -96,11 +104,17 @@ import com.pocketrag.app.ai.SharedModelFolder
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.data.repository.SearchResult
+import com.pocketrag.app.ui.common.AuroraCard
 import com.pocketrag.app.ui.common.FormatUtils
+import com.pocketrag.app.ui.common.IconBadge
 import com.pocketrag.app.ui.common.ModelDownloadPromptDialogs
+import com.pocketrag.app.ui.common.OfflineStatusPill
+import com.pocketrag.app.ui.common.PocketRagBrandMark
+import com.pocketrag.app.ui.theme.AuroraEmerald
+import com.pocketrag.app.ui.theme.AuroraTeal
+import com.pocketrag.app.ui.theme.AuroraViolet
 import com.pocketrag.app.worker.IndexingProgress
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
@@ -109,9 +123,11 @@ fun SearchScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var previewPhoto by remember { mutableStateOf<IndexedItemEntity?>(null) }
     var previewDocument by remember { mutableStateOf<IndexedItemEntity?>(null) }
     var importTargetModelName by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchFocused by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -160,14 +176,18 @@ fun SearchScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             if (uiState.results.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         onAskAi(uiState.results.take(5).map { it.item })
                     },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                    text = { Text("Ask AI about these results") },
+                    text = { Text("Ask AI about these results", fontWeight = FontWeight.SemiBold) },
                 )
             }
         },
@@ -177,69 +197,146 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Unified Material 3 SearchBar header
-            SearchBar(
-                inputField = {
-                    SearchBarDefaults.InputField(
-                        query = uiState.query,
-                        onQueryChange = viewModel::onQueryChange,
-                        onSearch = { viewModel.onSearchSubmit() },
-                        expanded = false,
-                        onExpandedChange = {},
-                        placeholder = {
-                            Text(
-                                text = "Search photos, receipts, PDFs, or ask AI...",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = "Search")
-                        },
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (uiState.hasActiveSearch) {
-                                    IconButton(onClick = viewModel::clearQuery) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                                    }
-                                }
-                                IconButton(onClick = onOpenSettings) {
-                                    Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-                                }
-                            }
-                        },
-                    )
-                },
-                expanded = false,
-                onExpandedChange = {},
-                windowInsets = WindowInsets(0),
+            // Branded Top Header
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {}
+                    .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PocketRagBrandMark(size = 34.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "PocketRAG",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                val backendPill = uiState.activeModelStatus.backend?.let { "Offline • $it" } ?: "100% Offline"
+                OfflineStatusPill(
+                    label = backendPill,
+                    dotColor = if (uiState.isEmbedderReady) AuroraEmerald else AuroraViolet,
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    onClick = onOpenSettings,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
 
-            // Offline status / indexing progress strip
+            // Sleek Pill Search Input
+            val searchBorderColor = if (searchFocused || uiState.hasActiveSearch) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+            }
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(if (searchFocused) 1.5.dp else 1.dp, searchBorderColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                TextField(
+                    value = uiState.query,
+                    onValueChange = viewModel::onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = "Search photos, receipts, PDFs...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            tint = if (searchFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingIcon = {
+                        if (uiState.hasActiveSearch) {
+                            IconButton(onClick = viewModel::clearQuery) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            keyboardController?.hide()
+                            viewModel.onSearchSubmit()
+                        },
+                    ),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { searchFocused = it.isFocused },
+                )
+            }
+
+            // Offline status / live indexing progress strip
             StatusStrip(
                 totalIndexedCount = uiState.totalIndexedCount,
                 indexingProgress = uiState.indexingProgress,
-                activeBackend = uiState.activeModelStatus.backend,
                 onPause = viewModel::pauseIndexing,
                 onResume = viewModel::resumeIndexing,
             )
 
-            // Quick filter chips
+            // Quick filter chips with icons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SearchFilter.entries.forEach { filter ->
+                    val selected = uiState.activeFilter == filter
                     FilterChip(
-                        selected = uiState.activeFilter == filter,
+                        selected = selected,
                         onClick = { viewModel.onFilterSelected(filter) },
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = filter.icon(),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
                         label = { Text(filter.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
                 }
             }
@@ -248,13 +345,14 @@ fun SearchScreen(
             uiState.similarToItem?.let { seed ->
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -285,7 +383,7 @@ fun SearchScreen(
             if (uiState.errorMessage != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -303,12 +401,12 @@ fun SearchScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
+                        .padding(vertical = 40.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(10.dp))
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(12.dp))
                         Text(
                             text = uiState.activeModelStatus.statusMessage ?: "Searching offline index...",
                             style = MaterialTheme.typography.bodySmall,
@@ -356,13 +454,23 @@ fun SearchScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconBadge(
+                            icon = Icons.Rounded.Search,
+                            size = 54.dp,
+                            iconSize = 26.dp,
+                        )
+                        Spacer(Modifier.height(14.dp))
                         Text(
                             text = "No matching items found",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Try broader terms or adjust the filter chips above.",
+                            text = if (uiState.similarToItem != null) {
+                                "No visually similar items met the affinity threshold."
+                            } else {
+                                "Try broader terms or adjust the filter chips above."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -408,74 +516,98 @@ fun SearchScreen(
     )
 }
 
+private fun SearchFilter.icon(): ImageVector = when (this) {
+    SearchFilter.ALL -> Icons.Rounded.Apps
+    SearchFilter.PHOTOS -> Icons.Rounded.PhotoLibrary
+    SearchFilter.DOCUMENTS -> Icons.Rounded.Description
+    SearchFilter.SCREENSHOTS_RECEIPTS -> Icons.AutoMirrored.Rounded.ReceiptLong
+}
+
 @Composable
 private fun StatusStrip(
     totalIndexedCount: Int,
     indexingProgress: IndexingProgress,
-    activeBackend: String?,
     onPause: () -> Unit,
     onResume: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 2.dp),
-    ) {
-        if (indexingProgress.isRunning || indexingProgress.isPaused) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val liveSearchHint = if (totalIndexedCount > 0) {
-                    " • %,d searchable now".format(totalIndexedCount)
-                } else {
-                    ""
-                }
-                Text(
-                    text = if (indexingProgress.isPaused) {
-                        "Indexing paused (${indexingProgress.percentage}%)$liveSearchHint"
-                    } else {
-                        "${indexingProgress.currentStage.ifEmpty { "Indexing" }} (${indexingProgress.percentage}%)$liveSearchHint"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = if (indexingProgress.isPaused) onResume else onPause,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+    if (indexingProgress.isRunning || indexingProgress.isPaused) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (indexingProgress.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                    val liveSearchHint = if (totalIndexedCount > 0) {
+                        " • %,d searchable now".format(totalIndexedCount)
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = if (indexingProgress.isPaused) {
+                            "Indexing paused (${indexingProgress.percentage}%)$liveSearchHint"
+                        } else {
+                            "${indexingProgress.currentStage.ifEmpty { "Indexing" }} (${indexingProgress.percentage}%)$liveSearchHint"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (indexingProgress.isPaused) "Resume" else "Pause")
+                    TextButton(
+                        onClick = if (indexingProgress.isPaused) onResume else onPause,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (indexingProgress.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (indexingProgress.isPaused) "Resume" else "Pause")
+                    }
+                }
+                if (indexingProgress.totalItems > 0) {
+                    LinearProgressIndicator(
+                        progress = { indexingProgress.fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
                 }
             }
-            if (indexingProgress.totalItems > 0) {
-                LinearProgressIndicator(
-                    progress = { indexingProgress.fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                )
-            }
-        } else {
-            val backendSuffix = activeBackend?.let { " • $it" }.orEmpty()
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (totalIndexedCount > 0) AuroraEmerald else MaterialTheme.colorScheme.outline),
+            )
+            Spacer(Modifier.width(7.dp))
             Text(
-                text = "%,d items ready offline%s".format(totalIndexedCount, backendSuffix),
+                text = "%,d items ready offline".format(totalIndexedCount),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -498,8 +630,8 @@ private fun EmptySearchState(
 ) {
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(1),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalItemSpacing = 16.dp,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalItemSpacing = 18.dp,
         modifier = Modifier.fillMaxSize(),
     ) {
         if (uiState.needsOnboarding) {
@@ -526,12 +658,28 @@ private fun EmptySearchState(
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SearchUiState.defaultSuggestions.forEach { suggestion ->
                         SuggestionChip(
                             onClick = { onSuggestionClick(suggestion) },
+                            shape = RoundedCornerShape(14.dp),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            },
                             label = { Text(suggestion) },
+                            colors = SuggestionChipDefaults.suggestionChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            ),
                         )
                     }
                 }
@@ -541,11 +689,22 @@ private fun EmptySearchState(
         if (uiState.recentItems.isNotEmpty()) {
             item {
                 Column {
-                    Text(
-                        text = "Recently Indexed",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Recently Indexed",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Tap any item to preview",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(uiState.recentItems, key = { it.id }) { item ->
@@ -568,90 +727,110 @@ private fun OnboardingCard(
     onCancelModelDownload: (ModelId) -> Unit,
     onImportModel: (ModelId) -> Unit,
 ) {
-    ElevatedCard(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "100% Private & Offline",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+        Column {
+            // Subtle Aurora hero banner header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                AuroraTeal.copy(alpha = 0.16f),
+                                AuroraViolet.copy(alpha = 0.12f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    )
+                    .padding(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(
+                        icon = Icons.Rounded.Shield,
+                        size = 42.dp,
+                        iconSize = 22.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "100% Private & On-Device",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Your photos, receipts, and PDFs never leave your phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Your photos, receipts, and PDFs never leave your phone. Complete these steps to activate instant offline search:",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
-            Spacer(Modifier.height(14.dp))
-
-            OnboardingStepRow(
-                done = uiState.hasPhotoPermission,
-                title = "1. Grant Photo Library access",
-                actionLabel = if (uiState.hasPhotoPermission) "Granted" else "Allow Photos",
-                icon = Icons.Rounded.PhotoLibrary,
-                onClick = onRequestPhotoPermission,
-            )
-            Spacer(Modifier.height(8.dp))
-            OnboardingStepRow(
-                done = uiState.hasSafFolders,
-                title = "2. Pick a Documents folder (PDF / TXT)",
-                actionLabel = if (uiState.hasSafFolders) "Add Folder" else "Choose Folder",
-                icon = Icons.Rounded.FolderOpen,
-                onClick = onPickDocumentFolder,
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                OnboardingStepRow(
+                    done = uiState.hasPhotoPermission,
+                    title = "1. Grant Photo Library access",
+                    actionLabel = if (uiState.hasPhotoPermission) "Granted" else "Allow Photos",
+                    icon = Icons.Rounded.PhotoLibrary,
+                    onClick = onRequestPhotoPermission,
+                )
                 Spacer(Modifier.height(8.dp))
                 OnboardingStepRow(
-                    done = uiState.hasNotificationPermission,
-                    title = "Background indexing & download alerts",
-                    actionLabel = if (uiState.hasNotificationPermission) "Enabled" else "Allow Alerts",
-                    icon = Icons.Rounded.Notifications,
-                    onClick = onRequestNotificationPermission,
+                    done = uiState.hasSafFolders,
+                    title = "2. Pick a Documents folder (PDF / TXT)",
+                    actionLabel = if (uiState.hasSafFolders) "Add Folder" else "Choose Folder",
+                    icon = Icons.Rounded.FolderOpen,
+                    onClick = onPickDocumentFolder,
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Spacer(Modifier.height(8.dp))
+                    OnboardingStepRow(
+                        done = uiState.hasNotificationPermission,
+                        title = "Background indexing & download alerts",
+                        actionLabel = if (uiState.hasNotificationPermission) "Enabled" else "Allow Alerts",
+                        icon = Icons.Rounded.Notifications,
+                        onClick = onRequestNotificationPermission,
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 14.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                )
+
+                val embedderState = uiState.modelStates[ModelId.EMBEDDING_GEMMA_2] ?: ModelFileState.NotDownloaded
+                OnboardingModelRow(
+                    title = "3. EmbeddingGemma 2 (~370 MB, Required)",
+                    state = embedderState,
+                    onDownload = { onDownloadModel(ModelId.EMBEDDING_GEMMA_2) },
+                    onCancel = { onCancelModelDownload(ModelId.EMBEDDING_GEMMA_2) },
+                    onImport = { onImportModel(ModelId.EMBEDDING_GEMMA_2) },
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                val ragState = uiState.modelStates[ModelId.GEMMA_4_E2B] ?: ModelFileState.NotDownloaded
+                OnboardingModelRow(
+                    title = "4. Gemma 4 E2B (~2.41 GB, Optional AI Q&A)",
+                    state = ragState,
+                    onDownload = { onDownloadModel(ModelId.GEMMA_4_E2B) },
+                    onCancel = { onCancelModelDownload(ModelId.GEMMA_4_E2B) },
+                    onImport = { onImportModel(ModelId.GEMMA_4_E2B) },
+                )
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Downloads continue safely in the background and save to ${SharedModelFolder.DISPLAY_PATH} so other local AI apps can reuse them.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            val embedderState = uiState.modelStates[ModelId.EMBEDDING_GEMMA_2] ?: ModelFileState.NotDownloaded
-            OnboardingModelRow(
-                title = "3. EmbeddingGemma 2 (~370 MB, Required)",
-                state = embedderState,
-                onDownload = { onDownloadModel(ModelId.EMBEDDING_GEMMA_2) },
-                onCancel = { onCancelModelDownload(ModelId.EMBEDDING_GEMMA_2) },
-                onImport = { onImportModel(ModelId.EMBEDDING_GEMMA_2) },
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            val ragState = uiState.modelStates[ModelId.GEMMA_4_E2B] ?: ModelFileState.NotDownloaded
-            OnboardingModelRow(
-                title = "4. Gemma 4 E2B (~2.41 GB, Optional AI Q&A)",
-                state = ragState,
-                onDownload = { onDownloadModel(ModelId.GEMMA_4_E2B) },
-                onCancel = { onCancelModelDownload(ModelId.GEMMA_4_E2B) },
-                onImport = { onImportModel(ModelId.GEMMA_4_E2B) },
-            )
-
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Downloads continue safely in the background and save to ${SharedModelFolder.DISPLAY_PATH} so other local AI apps can reuse them.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -661,18 +840,27 @@ private fun OnboardingStepRow(
     done: Boolean,
     title: String,
     actionLabel: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (done) Icons.Rounded.CheckCircle else icon,
-            contentDescription = null,
-            tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+        IconBadge(
+            icon = if (done) Icons.Rounded.CheckCircle else icon,
+            size = 34.dp,
+            iconSize = 18.dp,
+            containerColor = if (done) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            contentColor = if (done) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -681,8 +869,12 @@ private fun OnboardingStepRow(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        OutlinedButton(onClick = onClick) {
-            Text(actionLabel)
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(actionLabel, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -702,20 +894,25 @@ private fun OnboardingModelRow(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         Spacer(Modifier.height(6.dp))
         when (state) {
             is ModelFileState.Queued -> {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                )
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -741,7 +938,10 @@ private fun OnboardingModelRow(
             is ModelFileState.Downloading -> {
                 LinearProgressIndicator(
                     progress = { state.progress },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -768,7 +968,10 @@ private fun OnboardingModelRow(
             is ModelFileState.Importing -> {
                 LinearProgressIndicator(
                     progress = { state.progress },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
                 )
                 Text(
                     text = "Importing model file...",
@@ -791,14 +994,14 @@ private fun OnboardingModelRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onDownload) {
+                    Button(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Retry")
                     }
-                    OutlinedButton(onClick = onImport) {
+                    OutlinedButton(onClick = onImport, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Import .litertlm")
@@ -808,12 +1011,12 @@ private fun OnboardingModelRow(
 
             ModelFileState.NotDownloaded -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onDownload) {
+                    Button(onClick = onDownload, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Download")
                     }
-                    OutlinedButton(onClick = onImport) {
+                    OutlinedButton(onClick = onImport, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Import")
@@ -829,38 +1032,47 @@ private fun RecentItemCard(
     item: IndexedItemEntity,
     onClick: () -> Unit,
 ) {
-    ElevatedCard(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.width(136.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.width(142.dp),
     ) {
         if (item.mediaType == MediaType.DOCUMENT_CHUNK) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Description,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+            Column(
+                modifier = Modifier
+                    .height(142.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconBadge(
+                    icon = Icons.Rounded.Description,
+                    size = 34.dp,
+                    iconSize = 18.dp,
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = item.pageNumber?.let { "Page $it" } ?: item.folderBucket,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Column {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = item.pageNumber?.let { "Page $it" } ?: item.folderBucket,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         } else {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(136.dp),
+                    .height(142.dp),
             ) {
                 AsyncImage(
                     model = item.sourceUri,
@@ -873,15 +1085,35 @@ private fun RecentItemCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))),
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f)),
+                            ),
                         )
-                        .padding(8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Text(
                         text = FormatUtils.formatShortDate(item.timestamp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
+                        fontWeight = FontWeight.Medium,
                     )
+                }
+                if (item.mediaType == MediaType.SCREENSHOT_OCR) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.68f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                    ) {
+                        Text(
+                            text = "OCR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AuroraTeal,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }
@@ -950,72 +1182,83 @@ private fun PhotoResultTile(
 ) {
     val item = result.item
     val aspect = if (item.mediaType == MediaType.SCREENSHOT_OCR) 0.78f else 1.0f
-    Box(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(aspect)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .aspectRatio(aspect),
     ) {
-        AsyncImage(
-            model = item.sourceUri,
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = item.sourceUri,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))),
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = FormatUtils.formatShortDate(item.timestamp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
-                Text(
-                    text = FormatUtils.formatScorePercent(result.score),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        if (item.mediaType == MediaType.SCREENSHOT_OCR) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(10.dp),
+            // High-contrast scrim so date & score are always legible even on white receipts
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Spacer(Modifier.width(3.dp))
                     Text(
-                        text = "OCR",
+                        text = FormatUtils.formatShortDate(item.timestamp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = Color.White,
                     )
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = FormatUtils.formatScorePercent(result.score),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AuroraTeal,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            if (item.mediaType == MediaType.SCREENSHOT_OCR) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = AuroraTeal,
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "OCR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
@@ -1029,73 +1272,66 @@ private fun DocumentResultCard(
     onClick: () -> Unit,
 ) {
     val item = result.item
-    ElevatedCard(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Description,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                item.pageNumber?.let { page ->
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(
-                            text = "p. $page",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
+    AuroraCard(modifier = Modifier.clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBadge(
+                icon = Icons.Rounded.Description,
+                size = 36.dp,
+                iconSize = 19.dp,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            item.pageNumber?.let { page ->
                 Spacer(Modifier.width(6.dp))
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(
-                        text = FormatUtils.formatScorePercent(result.score),
+                        text = "p. $page",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = FormatUtils.highlightSnippet(
-                    snippet = item.contentSnippet,
-                    query = query,
-                    highlightBg = MaterialTheme.colorScheme.primaryContainer,
-                    highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = FormatUtils.formatScorePercent(result.score),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
         }
+
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            text = FormatUtils.highlightSnippet(
+                snippet = item.contentSnippet,
+                query = query,
+                highlightBg = MaterialTheme.colorScheme.primaryContainer,
+                highlightFg = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

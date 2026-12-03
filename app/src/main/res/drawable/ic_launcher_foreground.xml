@@ -1,15 +1,134 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Back folder / pocket tab (depth layer inside 66dp safe zone) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48,30a18,18 0,1 0,0 36a18,18 0,1 0,0 -36zM48,36a12,12 0,1 1,0 24a12,12 0,1 1,0 -24z" />
+        android:fillColor="#FF113548"
+        android:pathData="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z" />
+
+    <!-- Translucent frosted pocket front face -->
     <path
-        android:fillColor="#80CBC4"
-        android:pathData="M61,58l15,15l-4,4l-15,-15z" />
+        android:pathData="M31,42 C31,39.2 33.2,37 36,37 L72,37 C74.8,37 77,39.2 77,42 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="77"
+                android:endY="78"
+                android:startX="31"
+                android:startY="37"
+                android:type="linear">
+                <item
+                    android:color="#FF154356"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0E293E"
+                    android:offset="0.65" />
+                <item
+                    android:color="#FF1B234A"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp Aurora Teal-to-Cyan luminous pocket outline -->
     <path
-        android:fillColor="#80CBC4"
-        android:pathData="M72,30l2.5,5.5l5.5,2.5l-5.5,2.5l-2.5,5.5l-2.5,-5.5l-5.5,-2.5l5.5,-2.5z" />
+        android:fillColor="#00000000"
+        android:pathData="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="77"
+                android:endY="78"
+                android:startX="31"
+                android:startY="31"
+                android:type="linear">
+                <item
+                    android:color="#FF5EEAD4"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF2DD4BF"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FF38BDF8"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top pocket seam -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,42.5 L60,42.5"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#FF5EEAD4"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+
+    <!-- Magnifying Lens handle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.5,64.5 L68.5,73.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="69"
+                android:endY="74"
+                android:startX="59"
+                android:startY="64"
+                android:type="linear">
+                <item
+                    android:color="#FF2DD4BF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF38BDF8"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Magnifying Lens glass tint -->
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#FF2DD4BF"
+        android:pathData="M51.5,46 A10.5,10.5 0,1 0,51.5 67 A10.5,10.5 0,1 0,51.5 46 Z" />
+
+    <!-- Magnifying Lens crisp ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M51.5,46 A10.5,10.5 0,1 0,51.5 67 A10.5,10.5 0,1 0,51.5 46 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2" />
+
+    <!-- Center 4-point AI Sparkle inside lens -->
+    <path android:pathData="M51.5,49.8 L53.3,54.7 L58.2,56.5 L53.3,58.3 L51.5,63.2 L49.7,58.3 L44.8,56.5 L49.7,54.7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="58"
+                android:endY="63"
+                android:startX="45"
+                android:startY="50"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFA7F3D0"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFC4B5FD"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Accent micro-sparkle top-right of pocket -->
+    <path
+        android:fillColor="#FFC4B5FD"
+        android:pathData="M68,42 L69.1,44.9 L72,46 L69.1,47.1 L68,50 L66.9,47.1 L64,46 L66.9,44.9 Z" />
 </vector>

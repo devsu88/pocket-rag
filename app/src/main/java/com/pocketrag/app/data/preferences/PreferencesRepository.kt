@@ -31,6 +31,7 @@ class PreferencesRepository @Inject constructor(
         val HUGGING_FACE_TOKEN = stringPreferencesKey("hugging_face_token")
         val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
         val GEMMA_TERMS_ACCEPTED = booleanPreferencesKey("gemma_terms_accepted")
+        val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -47,6 +48,7 @@ class PreferencesRepository @Inject constructor(
             huggingFaceToken = secretCipher.decrypt(rawToken),
             onboardingDismissed = prefs[Keys.ONBOARDING_DISMISSED] ?: false,
             gemmaTermsAccepted = prefs[Keys.GEMMA_TERMS_ACCEPTED] ?: false,
+            useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
         )
     }.flowOn(Dispatchers.IO)
 
@@ -98,5 +100,9 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setGemmaTermsAccepted(accepted: Boolean) {
         dataStore.edit { it[Keys.GEMMA_TERMS_ACCEPTED] = accepted }
+    }
+
+    suspend fun setUseDynamicColor(enabled: Boolean) {
+        dataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
     }
 }

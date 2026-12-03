@@ -15,4 +15,6 @@ data class UserPreferences(
     val onboardingDismissed: Boolean = false,
     /** Whether the user has acknowledged the Gemma Terms of Use & Prohibited Use Policy. */
     val gemmaTermsAccepted: Boolean = false,
+    /** Opt-in Material You wallpaper Dynamic Color; false uses PocketRAG's Obsidian & Aurora Teal brand palette. */
+    val useDynamicColor: Boolean = false,
 )

@@ -320,4 +320,10 @@ class SettingsViewModel @Inject constructor(
             preferencesRepository.setAutoOcrScreenshots(enabled)
         }
     }
+
+    fun setUseDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setUseDynamicColor(enabled)
+        }
+    }
 }

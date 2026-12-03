@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bgBase" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070C15"/>
+      <stop offset="55%" stop-color="#0D1D2E"/>
+      <stop offset="100%" stop-color="#151833"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="84" cy="22" r="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#38BDF8" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0D1D2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="20" cy="92" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#151833" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pocketFill" x1="25" y1="30" x2="83" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#154356"/>
+      <stop offset="65%" stop-color="#0E293E"/>
+      <stop offset="100%" stop-color="#1B234A"/>
+    </linearGradient>
+    <linearGradient id="pocketStroke" x1="25" y1="24" x2="83" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="50%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="handleGrad" x1="59" y1="64" x2="72" y2="77" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="45" y1="50" x2="58" y2="63" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#A7F3D0"/>
+      <stop offset="100%" stop-color="#C4B5FD"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3.2" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed Obsidian & Aurora background (Play Store applies rounded mask automatically) -->
+  <rect width="108" height="108" fill="url(#bgBase)"/>
+  <rect width="108" height="108" fill="url(#glowTeal)"/>
+  <rect width="108" height="108" fill="url(#glowViolet)"/>
+
+  <!-- Scaled slightly larger (1.28x centered) so the emblem fills the Play Store 512px badge confidently -->
+  <g transform="translate(54, 54) scale(1.26) translate(-54, -54.5)" filter="url(#softShadow)">
+    <!-- Back pocket tab -->
+    <path d="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z" fill="#113548"/>
+    <!-- Front frosted pocket face -->
+    <path d="M31,42 C31,39.2 33.2,37 36,37 L72,37 C74.8,37 77,39.2 77,42 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z" fill="url(#pocketFill)"/>
+    <!-- Crisp aurora outline -->
+    <path d="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z" fill="none" stroke="url(#pocketStroke)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Subtle top pocket seam -->
+    <line x1="37" y1="42.5" x2="60" y2="42.5" stroke="#5EEAD4" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/>
+
+    <!-- Magnifying Lens handle -->
+    <line x1="59.5" y1="64.5" x2="68.5" y2="73.5" stroke="url(#handleGrad)" stroke-width="4.4" stroke-linecap="round"/>
+    <!-- Lens tint & ring -->
+    <circle cx="51.5" cy="56.5" r="10.5" fill="#2DD4BF" fill-opacity="0.22" stroke="#FFFFFF" stroke-width="3.2"/>
+    <!-- Center 4-point AI Sparkle -->
+    <path d="M51.5,49.8 L53.3,54.7 L58.2,56.5 L53.3,58.3 L51.5,63.2 L49.7,58.3 L44.8,56.5 L49.7,54.7 Z" fill="url(#sparkGrad)"/>
+    <!-- Accent micro-sparkle -->
+    <path d="M68,42 L69.1,44.9 L72,46 L69.1,47.1 L68,50 L66.9,47.1 L64,46 L66.9,44.9 Z" fill="#C4B5FD"/>
+  </g>
+</svg>

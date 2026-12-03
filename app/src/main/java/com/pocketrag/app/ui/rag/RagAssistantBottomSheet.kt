@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +75,9 @@ import com.pocketrag.app.ai.AiReportReason
 import com.pocketrag.app.ai.CitationSource
 import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
+import com.pocketrag.app.ui.common.IconBadge
+import com.pocketrag.app.ui.common.OfflineStatusPill
+import com.pocketrag.app.ui.theme.AuroraViolet
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,38 +114,47 @@ fun RagAssistantBottomSheet(
             onDismiss()
         },
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
+            // Flagship Branded Header
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                IconBadge(
+                    icon = Icons.Rounded.AutoAwesome,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.tertiary,
+                    size = 40.dp,
+                    iconSize = 21.dp,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "PocketRAG Assistant (Gemma 4 E2B)",
+                        text = "PocketRAG Assistant",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "100% offline • Tap chips to include or exclude context",
+                        text = "Tap context chips to include or exclude files",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                OfflineStatusPill(
+                    label = "Gemma 4",
+                    dotColor = AuroraViolet,
+                )
             }
 
             if (!uiState.deviceRamInfo.isRecommendedForRag) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -184,6 +199,7 @@ fun RagAssistantBottomSheet(
                             selected = selected,
                             enabled = !uiState.isGenerating,
                             onClick = { viewModel.toggleContextItem(item.id) },
+                            shape = RoundedCornerShape(12.dp),
                             label = {
                                 Text(
                                     text = label,
@@ -222,11 +238,12 @@ fun RagAssistantBottomSheet(
 
             if (!uiState.isGemma4Ready) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "Gemma 4 E2B (~2.41 GB) is required for AI Q&A",
                             style = MaterialTheme.typography.titleSmall,
@@ -238,12 +255,13 @@ fun RagAssistantBottomSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = {
                                 onDismiss()
                                 onOpenSettings()
                             },
+                            shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -255,7 +273,12 @@ fun RagAssistantBottomSheet(
             }
 
             if (uiState.isGenerating) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                )
                 uiState.statusMessage?.let { status ->
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -270,7 +293,7 @@ fun RagAssistantBottomSheet(
             uiState.errorMessage?.let { err ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp),
@@ -287,7 +310,7 @@ fun RagAssistantBottomSheet(
             uiState.reportConfirmationMessage?.let { confirmation ->
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp),
@@ -312,14 +335,15 @@ fun RagAssistantBottomSheet(
             if (uiState.responseText.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 320.dp),
+                        .heightIn(min = 96.dp, max = 330.dp),
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(14.dp)
+                            .padding(16.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         MarkdownCitationText(
@@ -329,7 +353,7 @@ fun RagAssistantBottomSheet(
                         )
 
                         if (uiState.responseSources.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -339,6 +363,7 @@ fun RagAssistantBottomSheet(
                                 uiState.responseSources.forEach { source ->
                                     AssistChip(
                                         onClick = { onOpenCitationItem(source.item) },
+                                        shape = RoundedCornerShape(12.dp),
                                         label = { Text("${source.tag} ${source.item.title}", maxLines = 1) },
                                     )
                                 }
@@ -347,7 +372,7 @@ fun RagAssistantBottomSheet(
 
                         if (!uiState.isGenerating) {
                             Spacer(Modifier.height(8.dp))
-                            HorizontalDivider()
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             Spacer(Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -417,17 +442,23 @@ fun RagAssistantBottomSheet(
                     placeholder = { Text("Ask about these photos or documents...") },
                     enabled = uiState.isGemma4Ready && !uiState.isGenerating,
                     maxLines = 3,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f),
                 )
 
                 if (uiState.isGenerating) {
-                    FilledIconButton(onClick = viewModel::stopGeneration) {
+                    FilledIconButton(
+                        onClick = viewModel::stopGeneration,
+                        shape = CircleShape,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Rounded.Stop, contentDescription = "Stop generation")
                     }
                 } else {
                     FilledIconButton(
                         onClick = viewModel::submitQuestion,
+                        shape = CircleShape,
+                        modifier = Modifier.size(48.dp),
                         enabled = uiState.isGemma4Ready &&
                             uiState.question.isNotBlank() &&
                             uiState.selectedIds.isNotEmpty(),
@@ -437,7 +468,7 @@ fun RagAssistantBottomSheet(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
 

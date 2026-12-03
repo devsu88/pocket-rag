@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Android 13+ Material You monochrome outline: Pocket + AI Lens -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,37 C31,33.5 33.7,31 37,31 L49.5,31 C51.6,31 53.5,32 54.8,33.6 L57.6,37 L71,37 C74.3,37 77,39.7 77,43 L77,67 C77,73.1 72.1,78 66,78 L42,78 C35.9,78 31,73.1 31,67 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Lens ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M51.5,46 A10.5,10.5 0,1 0,51.5 67 A10.5,10.5 0,1 0,51.5 46 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2" />
+
+    <!-- Lens handle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.5,64.5 L68.5,73.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.2" />
+
+    <!-- Center AI sparkle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M51.5,50.2 L53.1,54.9 L57.8,56.5 L53.1,58.1 L51.5,62.8 L49.9,58.1 L45.2,56.5 L49.9,54.9 Z" />
+
+    <!-- Micro sparkle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M68,42.5 L69,45 L71.5,46 L69,47 L68,49.5 L67,47 L64.5,46 L67,45 Z" />
+</vector>

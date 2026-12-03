@@ -1,21 +1,19 @@
-# PocketRAG — Visual Assets & Demo Video Guide (Phase 2 Reference)
+# PocketRAG — Play Store Visual Assets & Demo Video Guide
 
-Visual/icon redesign is scheduled for **Phase 2** (after v1 engineering & R8 release verification). Use this checklist and capture guide when preparing store graphics.
+## Ready-to-Upload Play Store Graphic Assets (`docs/play-store/assets/`)
+| Asset | File | Dimensions | Format | Status |
+| :--- | :--- | :---: | :--- | :---: |
+| **App Icon (Store)** | [`assets/app_icon_512.png`](assets/app_icon_512.png) (vector master: [`app_icon_512.svg`](assets/app_icon_512.svg)) | `512 × 512 px` | 32-bit RGBA PNG (~143 KB, ≤ 1 MB) | ✅ Ready |
+| **Feature Graphic** | [`assets/feature_graphic_1024x500.png`](assets/feature_graphic_1024x500.png) (vector master: [`feature_graphic_1024x500.svg`](assets/feature_graphic_1024x500.svg)) | `1024 × 500 px` | 32-bit RGBA PNG (~342 KB, ≤ 15 MB) | ✅ Ready |
+| **Adaptive + Monochrome Icon (In-App)** | `app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml` | `108 × 108 dp` vector | Android Adaptive + Android 13+ Themed Monochrome | ✅ Ready |
+| **Phone Screenshots** | Capture 4–8 sanitized PNGs (`1440 × 3120` or `1080 × 2400`) | `9:16` / `16:9` | PNG/JPEG ≤ 8 MB each | Capture with clean demo photos/PDFs |
 
-## Required Play Store Graphic Assets
-| Asset | Dimensions | Format & Limits | Notes |
-| :--- | :--- | :--- | :--- |
-| **App Icon (Store)** | `512 × 512 px` | 32-bit PNG, ≤ 1 MB | Full-bleed square (Google Play applies rounded mask automatically). |
-| **Feature Graphic** | `1024 × 500 px` | PNG or 24-bit JPEG, ≤ 15 MB | Displayed at top of Play Store listing; keep key text inside central safe zone. |
-| **Phone Screenshots** | 4–8 images (`9:16` or `16:9`, 320–3840 px) | PNG or JPEG, ≤ 8 MB each | Use sanitized demo photos/PDFs (zero personal PII or real bank/ID data). |
-| **Adaptive Icon (In-App)** | `108 × 108 dp` vector | XML (`background`, `foreground`, `monochrome`) | Add `<monochrome>` layer in Phase 2 for Material You themed icons. |
-
-## Recommended Screenshot Shot List (Sanitized Demo Data)
-1. **Instant Semantic Search:** Query *"Beach photos"* showing the hybrid photo grid with similarity percentages and Material 3 SearchBar.
-2. **Receipt & Document OCR:** Query an exact invoice code showing OCR screenshot card + PDF card with page badge & highlighted matching terms.
+## Recommended Screenshot Shot List (Use Sanitized Demo Data — Zero Personal PII)
+1. **Instant Semantic Search:** Query *"Beach photos"* showing the *Obsidian & Aurora Teal* SearchBar, branded PocketRAG header, and high-contrast photo grid with similarity scores.
+2. **Receipt & Document OCR:** Query an exact invoice code showing OCR screenshot badge + PDF card with page badge & highlighted matching terms.
 3. **Multimodal AI Q&A:** `RagAssistantBottomSheet` streaming Markdown answer with clickable `[Photo 1]` / `[Doc 1]` citations and Copy/Share/Report toolbar.
 4. **Photo Preview + Find Similar:** Full-screen photo preview showing OCR Copy text and the **Similar** visual search action.
-5. **100% Offline Privacy & Local Models:** Settings screen showing `EmbeddingGemma 2`, `Gemma 4 E2B`, Matryoshka 128d/256d/512d selector, and local DB dashboard.
+5. **100% Offline Engine & Settings:** Settings screen showing the *PocketRAG Offline Engine* hero card, `EmbeddingGemma 2`, `Gemma 4 E2B`, Matryoshka 128d/256d/512d selector, and *Use Wallpaper Dynamic Color* toggle.
 
 ## Reproducible Pixel 7 Pro Capture Commands
 ```bash
