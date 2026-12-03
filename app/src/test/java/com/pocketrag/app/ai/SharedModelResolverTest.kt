@@ -154,4 +154,45 @@ class SharedModelResolverTest {
         val pixel8Gb = DeviceRamInfo.fromTotalRamBytes(7_600_000_000L)
         assertTrue(pixel8Gb.isRecommendedForRag)
     }
+
+    @Test
+    fun resolve_discoversLowercaseSharedFolderOnCaseSensitiveFilesystem() {
+        val downloadDir = tempFolder.newFolder("Download")
+        val lowerDir = File(downloadDir, "litert-lm").apply { mkdirs() }
+        val privateDir = tempFolder.newFolder("private_models")
+
+        val modelFile = File(lowerDir, ModelRegistry.embeddingGemma2.fileName).apply {
+            writeBytes(ByteArray(2048) { 3 })
+        }
+
+        val resolved = SharedModelResolver.resolve(
+            spec = ModelRegistry.embeddingGemma2,
+            sharedDir = File(downloadDir, "LiteRT-LM"),
+            privateDir = privateDir,
+            minValidBytes = 1024L,
+        )
+
+        assertNotNull(resolved)
+        assertEquals(ModelStorageLocation.SHARED_DOWNLOADS, resolved!!.location)
+        assertEquals(modelFile.absolutePath, resolved.file.absolutePath)
+    }
+
+    @Test
+    fun isMediaStoreNameCollision_detectsDeduplicatedSuffixes() {
+        val expected = ModelRegistry.gemma4E2b.fileName
+        assertFalse(SharedModelResolver.isMediaStoreNameCollision(expected, expected))
+        assertFalse(SharedModelResolver.isMediaStoreNameCollision(expected, expected.lowercase()))
+        assertFalse(SharedModelResolver.isMediaStoreNameCollision(expected, null))
+        assertTrue(SharedModelResolver.isMediaStoreNameCollision(expected, "gemma-4-E2B-it (1).litertlm"))
+        assertTrue(SharedModelResolver.isMediaStoreNameCollision(expected, "gemma-4-E2B-it (2).litertlm"))
+    }
+
+    @Test
+    fun hasModelExtension_validatesLitertlmAndRejectsTraversal() {
+        assertTrue(SharedModelResolver.hasModelExtension("gemma-4-E2B-it.litertlm"))
+        assertTrue(SharedModelResolver.hasModelExtension("CUSTOM_MODEL.LITERTLM"))
+        assertFalse(SharedModelResolver.hasModelExtension("photo.jpg"))
+        assertFalse(SharedModelResolver.hasModelExtension("../gemma-4-E2B-it.litertlm"))
+        assertFalse(SharedModelResolver.hasModelExtension(null))
+    }
 }

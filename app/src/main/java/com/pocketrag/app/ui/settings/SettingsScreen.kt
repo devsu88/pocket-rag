@@ -233,6 +233,36 @@ fun SettingsScreen(
                 onRescan = viewModel::refreshSharedFolderState,
             )
 
+            uiState.modelActionNotice?.let { notice ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = viewModel::dismissModelActionNotice) {
+                            Text("OK")
+                        }
+                    }
+                }
+            }
+
             if (!uiState.deviceRamInfo.isRecommendedForRag) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1071,10 +1101,10 @@ private fun SharedModelsFolderCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = if (hasDirectAccess) {
-                        "Direct zero-copy access active"
-                    } else {
-                        "Downloads shared via Android Downloads"
+                    text = when {
+                        hasDirectAccess -> "Direct zero-copy access active"
+                        supportsAllFilesAccess -> "Downloads shared via Android Downloads"
+                        else -> "Android Downloads • Scoped Storage"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (hasDirectAccess) {
@@ -1093,7 +1123,7 @@ private fun SharedModelsFolderCard(
                 supportsAllFilesAccess ->
                     "Downloads are saved to $sharedFolderPath so other local AI apps can import them. Allow direct access to auto-load models placed there by other apps without copying."
                 else ->
-                    "Downloads are saved to $sharedFolderPath using Android Downloads (no broad storage permission required) so other local AI apps can reuse them. You can also import existing .litertlm files below."
+                    "Models downloaded in-app are saved to $sharedFolderPath so other apps can reuse them. Because Android Scoped Storage restricts access to files created by other apps or previous installs, existing .litertlm files already in $sharedFolderPath cannot be auto-detected — tap Import .litertlm below to load them into PocketRAG's private storage without duplicating files in $sharedFolderPath."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1231,7 +1261,7 @@ private fun ModelManagementCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Copying .litertlm (${(state.progress * 100).toInt()}%)...",
+                    text = "Importing .litertlm (${(state.progress * 100).toInt()}%)...",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }

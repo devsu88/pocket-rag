@@ -47,16 +47,18 @@ object SharedModelResolver {
         sharedDir: File,
         minValidBytes: Long = DEFAULT_MIN_VALID_BYTES,
     ): File? {
-        val exact = File(sharedDir, spec.fileName)
+        val resolvedDir = resolveExistingDirectory(sharedDir) ?: return null
+
+        val exact = File(resolvedDir, spec.fileName)
         if (isReadableValidModelFile(exact, minValidBytes)) {
             return exact
         }
 
-        if (!sharedDir.isDirectory || !sharedDir.canRead()) {
+        if (!resolvedDir.canRead()) {
             return null
         }
 
-        val candidates = sharedDir.listFiles()?.filter { candidate ->
+        val candidates = resolvedDir.listFiles()?.filter { candidate ->
             matchesSpecFileName(spec, candidate.name) && isReadableValidModelFile(candidate, minValidBytes)
         }.orEmpty()
 
@@ -64,6 +66,34 @@ object SharedModelResolver {
 
         candidates.firstOrNull { it.name.equals(spec.fileName, ignoreCase = true) }?.let { return it }
         return candidates.maxByOrNull { it.length() }
+    }
+
+    /**
+     * Resolves [dir] directly or falls back to a case-insensitive sibling directory match
+     * (e.g., `Download/litert-lm` when expecting `Download/LiteRT-LM` on case-sensitive volumes).
+     */
+    fun resolveExistingDirectory(dir: File): File? {
+        if (dir.isDirectory) return dir
+        val parent = dir.parentFile ?: return null
+        if (!parent.isDirectory || !parent.canRead()) return null
+        return parent.listFiles()?.firstOrNull { child ->
+            child.isDirectory && child.name.equals(dir.name, ignoreCase = true)
+        }
+    }
+
+    /**
+     * Returns true if Android's `MediaStore.Downloads` auto-deduplicated an inserted filename
+     * (e.g., `"gemma-4-E2B-it (1).litertlm"` instead of `"gemma-4-E2B-it.litertlm"`), which
+     * indicates a file with [expectedFileName] already exists in the folder owned by another app.
+     */
+    fun isMediaStoreNameCollision(expectedFileName: String, actualDisplayName: String?): Boolean {
+        val normalizedActual = actualDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return !normalizedActual.equals(expectedFileName.trim(), ignoreCase = true)
+    }
+
+    fun hasModelExtension(fileName: String?): Boolean {
+        val safeName = sanitizeDisplayName(fileName) ?: return false
+        return safeName.lowercase(Locale.US).endsWith(MODEL_EXTENSION)
     }
 
     fun matchesSpecFileName(spec: ModelSpec, fileName: String): Boolean {

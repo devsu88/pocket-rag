@@ -379,21 +379,28 @@ class ModelDownloadManager @Inject constructor(
         lateinit var job: Job
         job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             var activePartFile: File? = null
-            var pendingMediaUri: Uri? = null
             try {
                 modelsDir.mkdirs()
                 updateState(id, ModelFileState.Importing(0f))
 
                 val (displayName, queriedSize) = queryUriNameAndSize(sourceUri)
+                if (displayName != null && !SharedModelResolver.hasModelExtension(displayName)) {
+                    throw IOException("Please select a .litertlm model file.")
+                }
+
                 val totalBytes = queriedSize
                     ?: context.contentResolver.openAssetFileDescriptor(sourceUri, "r")
                         ?.use { it.length }
                         ?.takeIf { it > 0L }
                     ?: spec.approxSizeBytes
 
-                // Zero-copy fast path (sideload flavor only): reuse safely validated shared file in place.
-                if (hasSharedFolderDirectAccess() && displayName != null) {
-                    val existingInShared = SharedModelResolver.resolveSafeChild(sharedModelsDir, displayName)
+                // Zero-copy fast path: if the selected file is already a directly readable valid
+                // model inside Downloads/LiteRT-LM, reuse it in place without copying.
+                if (displayName != null) {
+                    val resolvedSharedDir = SharedModelResolver.resolveExistingDirectory(sharedModelsDir)
+                    val existingInShared = resolvedSharedDir?.let { dir ->
+                        SharedModelResolver.resolveSafeChild(dir, displayName)
+                    }
                     if (
                         existingInShared != null &&
                         SharedModelResolver.matchesSpecFileName(spec, existingInShared.name) &&
@@ -410,6 +417,20 @@ class ModelDownloadManager @Inject constructor(
                     }
                 }
 
+                val targetDir = if (hasSharedFolderDirectAccess()) sharedModelsDir else modelsDir
+                targetDir.mkdirs()
+                val availableBytes = runCatching { StatFs(targetDir.absolutePath).availableBytes }
+                    .getOrDefault(Long.MAX_VALUE)
+                val requiredBytes = totalBytes + 128L * 1024L * 1024L
+                if (totalBytes > 0L && availableBytes < requiredBytes) {
+                    val needGb = requiredBytes / (1024.0 * 1024.0 * 1024.0)
+                    val availGb = availableBytes / (1024.0 * 1024.0 * 1024.0)
+                    throw IOException(
+                        "Not enough free storage to import ${spec.shortName} (need %.2f GB, %.2f GB available)."
+                            .format(needGb, availGb),
+                    )
+                }
+
                 val onProgress: (Long, Long) -> Unit = { copied, total ->
                     val progress = if (total > 0L) {
                         (copied.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -422,96 +443,52 @@ class ModelDownloadManager @Inject constructor(
                 val inputStream = context.contentResolver.openInputStream(sourceUri)
                     ?: throw IOException("Unable to open selected file.")
 
-                val finalResolved: ResolvedModelFile = when {
-                    hasSharedFolderDirectAccess() -> {
-                        sharedModelsDir.mkdirs()
-                        val partFile = File(sharedModelsDir, "${spec.fileName}.part")
-                        activePartFile = partFile
-                        val targetFile = File(sharedModelsDir, spec.fileName)
-                        inputStream.use { input ->
-                            streamToFile(input, partFile, totalBytes, onProgress)
-                        }
-                        if (!isValidModelFile(partFile)) {
-                            partFile.delete()
-                            throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
-                        }
-                        movePartToTarget(partFile, targetFile)
-                        activePartFile = null
-                        scanSharedFile(targetFile)
-                        deletePrivateCopyIfExists(id)
-                        ResolvedModelFile(targetFile, ModelStorageLocation.SHARED_DOWNLOADS)
+                // On Google Play (Scoped Storage without direct shared-folder access), NEVER write
+                // imported files back into Downloads/LiteRT-LM via MediaStore — doing so duplicates
+                // pre-existing files as "model (1).litertlm" inside the same folder. Copy cleanly
+                // once into app-private storage instead.
+                val finalResolved: ResolvedModelFile = if (hasSharedFolderDirectAccess()) {
+                    sharedModelsDir.mkdirs()
+                    val partFile = File(sharedModelsDir, "${spec.fileName}.part")
+                    activePartFile = partFile
+                    val targetFile = File(sharedModelsDir, spec.fileName)
+                    inputStream.use { input ->
+                        streamToFile(input, partFile, totalBytes, onProgress)
                     }
-
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                        val mediaUri = createPendingSharedDownloadUri(spec.fileName)
-                        if (mediaUri != null) {
-                            pendingMediaUri = mediaUri
-                            val copiedBytes = inputStream.use { input ->
-                                context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                    streamWithProgress(input, output, totalBytes, 0L, onProgress)
-                                } ?: throw IOException("Unable to write to ${SharedModelFolder.DISPLAY_PATH}.")
-                            }
-                            if (copiedBytes < MIN_VALID_MODEL_BYTES) {
-                                runCatching { context.contentResolver.delete(mediaUri, null, null) }
-                                pendingMediaUri = null
-                                throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
-                            }
-                            finalizePendingSharedDownloadUri(mediaUri)
-                            pendingMediaUri = null
-
-                            val sharedFile = File(sharedModelsDir, spec.fileName)
-                            if (SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)) {
-                                deletePrivateCopyIfExists(id)
-                                ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
-                            } else {
-                                val privateFile = copyMediaUriToPrivate(mediaUri, spec, copiedBytes)
-                                ResolvedModelFile(privateFile, ModelStorageLocation.APP_PRIVATE)
-                            }
-                        } else {
-                            val partFile = File(modelsDir, "${spec.fileName}.part")
-                            activePartFile = partFile
-                            val targetFile = ModelRegistry.modelFile(modelsDir, id)
-                            inputStream.use { input ->
-                                streamToFile(input, partFile, totalBytes, onProgress)
-                            }
-                            if (!isValidModelFile(partFile)) {
-                                partFile.delete()
-                                throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
-                            }
-                            movePartToTarget(partFile, targetFile)
-                            activePartFile = null
-                            ResolvedModelFile(targetFile, ModelStorageLocation.APP_PRIVATE)
-                        }
+                    if (!isValidModelFile(partFile)) {
+                        partFile.delete()
+                        throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
                     }
-
-                    else -> {
-                        val partFile = File(modelsDir, "${spec.fileName}.part")
-                        activePartFile = partFile
-                        val targetFile = ModelRegistry.modelFile(modelsDir, id)
-                        inputStream.use { input ->
-                            streamToFile(input, partFile, totalBytes, onProgress)
-                        }
-                        if (!isValidModelFile(partFile)) {
-                            partFile.delete()
-                            throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
-                        }
-                        movePartToTarget(partFile, targetFile)
-                        activePartFile = null
-                        ResolvedModelFile(targetFile, ModelStorageLocation.APP_PRIVATE)
+                    movePartToTarget(partFile, targetFile)
+                    activePartFile = null
+                    scanSharedFile(targetFile)
+                    deletePrivateCopyIfExists(id)
+                    ResolvedModelFile(targetFile, ModelStorageLocation.SHARED_DOWNLOADS)
+                } else {
+                    val partFile = File(modelsDir, "${spec.fileName}.part")
+                    activePartFile = partFile
+                    val targetFile = ModelRegistry.modelFile(modelsDir, id)
+                    inputStream.use { input ->
+                        streamToFile(input, partFile, totalBytes, onProgress)
                     }
+                    if (!isValidModelFile(partFile)) {
+                        partFile.delete()
+                        throw IOException("Selected file is too small or invalid for ${spec.shortName}.")
+                    }
+                    movePartToTarget(partFile, targetFile)
+                    activePartFile = null
+                    ResolvedModelFile(targetFile, ModelStorageLocation.APP_PRIVATE)
                 }
 
                 updateState(id, ModelFileState.Ready(finalResolved.file.length(), finalResolved.location))
                 result = Result.success(finalResolved.file)
             } catch (ce: CancellationException) {
                 activePartFile?.delete()
-                pendingMediaUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
                 updateState(id, inspectFileState(id))
                 throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "Model import failed for $id: ${t.javaClass.simpleName}")
                 activePartFile?.delete()
-                pendingMediaUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
                 val msg = t.message ?: "Failed to import model file."
                 updateState(id, ModelFileState.Error(msg))
                 result = Result.failure(t)
@@ -528,6 +505,8 @@ class ModelDownloadManager @Inject constructor(
     /**
      * Migrates an app-private model from `filesDir/models/` into `Downloads/LiteRT-LM` so other
      * local-AI apps can reuse it, reclaiming the private duplicate once verified readable.
+     * Detects filename collisions with files owned by other apps before copying so no "(1)"
+     * duplicate is ever created in `Downloads/LiteRT-LM`.
      */
     suspend fun moveModelToSharedFolder(id: ModelId): Result<File> = coroutineScope {
         val spec = ModelRegistry.specFor(id)
@@ -572,23 +551,44 @@ class ModelDownloadManager @Inject constructor(
                     }
 
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                        val mediaUri = createPendingSharedDownloadUri(spec.fileName)
-                            ?: throw IOException("Unable to create file in ${SharedModelFolder.DISPLAY_PATH}.")
-                        pendingMediaUri = mediaUri
-                        FileInputStream(privateFile).use { input ->
-                            context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                streamWithProgress(input, output, totalBytes, 0L, onProgress)
-                            } ?: throw IOException("Unable to write to ${SharedModelFolder.DISPLAY_PATH}.")
-                        }
-                        finalizePendingSharedDownloadUri(mediaUri)
-                        pendingMediaUri = null
+                        when (val insertResult = createNonCollidingSharedDownloadUri(spec.fileName)) {
+                            SharedInsertResult.NameCollision -> {
+                                throw IOException(
+                                    "${spec.fileName} already exists in ${SharedModelFolder.DISPLAY_PATH} from another app. Keeping PocketRAG's copy in App Storage to avoid duplicates.",
+                                )
+                            }
 
-                        val sharedFile = File(sharedModelsDir, spec.fileName)
-                        if (SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)) {
-                            privateFile.delete()
-                            ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
-                        } else {
-                            ResolvedModelFile(privateFile, ModelStorageLocation.APP_PRIVATE)
+                            SharedInsertResult.Failed -> {
+                                throw IOException("Unable to create file in ${SharedModelFolder.DISPLAY_PATH}.")
+                            }
+
+                            is SharedInsertResult.Created -> {
+                                val mediaUri = insertResult.uri
+                                pendingMediaUri = mediaUri
+                                FileInputStream(privateFile).use { input ->
+                                    context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
+                                        streamWithProgress(input, output, totalBytes, 0L, onProgress)
+                                    } ?: throw IOException("Unable to write to ${SharedModelFolder.DISPLAY_PATH}.")
+                                }
+                                finalizePendingSharedDownloadUri(mediaUri)
+                                pendingMediaUri = null
+
+                                val finalDisplayName = queryUriNameAndSize(mediaUri).first
+                                val sharedFile = File(sharedModelsDir, spec.fileName)
+                                if (
+                                    !SharedModelResolver.isMediaStoreNameCollision(spec.fileName, finalDisplayName) &&
+                                    SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)
+                                ) {
+                                    privateFile.delete()
+                                    ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
+                                } else {
+                                    // Remove collided or unreadable MediaStore entry so we never leak duplicates.
+                                    runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                                    throw IOException(
+                                        "${spec.fileName} could not be shared cleanly in ${SharedModelFolder.DISPLAY_PATH}. Keeping PocketRAG's copy in App Storage.",
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -676,45 +676,56 @@ class ModelDownloadManager @Inject constructor(
             }
 
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                val mediaUri = createPendingSharedDownloadUri(spec.fileName)
-                if (mediaUri != null) {
-                    onPendingMediaCreated(mediaUri)
-                    try {
-                        FileInputStream(partFile).use { input ->
-                            context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
-                                streamWithProgress(input, output, totalBytes, 0L) { _, _ -> }
-                            } ?: throw IOException("Unable to open output stream in ${SharedModelFolder.DISPLAY_PATH}.")
-                        }
-                        finalizePendingSharedDownloadUri(mediaUri)
-                        onPendingMediaCleared()
+                when (val insertResult = createNonCollidingSharedDownloadUri(spec.fileName)) {
+                    is SharedInsertResult.Created -> {
+                        val mediaUri = insertResult.uri
+                        onPendingMediaCreated(mediaUri)
+                        try {
+                            FileInputStream(partFile).use { input ->
+                                context.contentResolver.openOutputStream(mediaUri, "w")?.use { output ->
+                                    streamWithProgress(input, output, totalBytes, 0L) { _, _ -> }
+                                } ?: throw IOException("Unable to open output stream in ${SharedModelFolder.DISPLAY_PATH}.")
+                            }
+                            finalizePendingSharedDownloadUri(mediaUri)
+                            onPendingMediaCleared()
 
-                        val sharedFile = File(sharedModelsDir, spec.fileName)
-                        if (SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)) {
-                            partFile.delete()
-                            deletePrivateCopyIfExists(id)
-                            ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
-                        } else {
-                            // Keep private copy readable if OEM FUSE blocks direct POSIX reads.
+                            val finalDisplayName = queryUriNameAndSize(mediaUri).first
+                            val sharedFile = File(sharedModelsDir, spec.fileName)
+                            if (
+                                !SharedModelResolver.isMediaStoreNameCollision(spec.fileName, finalDisplayName) &&
+                                SharedModelResolver.isReadableValidModelFile(sharedFile, MIN_VALID_MODEL_BYTES)
+                            ) {
+                                partFile.delete()
+                                deletePrivateCopyIfExists(id)
+                                ResolvedModelFile(sharedFile, ModelStorageLocation.SHARED_DOWNLOADS)
+                            } else {
+                                // Clean up any collided "(1)" or FUSE-unreadable MediaStore copy before keeping private copy.
+                                runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                                val privateTarget = ModelRegistry.modelFile(modelsDir, id)
+                                movePartToTarget(partFile, privateTarget)
+                                ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
+                            }
+                        } catch (ce: CancellationException) {
+                            runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                            onPendingMediaCleared()
+                            throw ce
+                        } catch (t: Throwable) {
+                            runCatching { context.contentResolver.delete(mediaUri, null, null) }
+                            onPendingMediaCleared()
+                            // Still promote the completed staging file to app-private so the user never loses a 2.4 GB download!
                             val privateTarget = ModelRegistry.modelFile(modelsDir, id)
                             movePartToTarget(partFile, privateTarget)
                             ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
                         }
-                    } catch (ce: CancellationException) {
-                        runCatching { context.contentResolver.delete(mediaUri, null, null) }
-                        onPendingMediaCleared()
-                        throw ce
-                    } catch (t: Throwable) {
-                        runCatching { context.contentResolver.delete(mediaUri, null, null) }
-                        onPendingMediaCleared()
-                        // Still promote the completed staging file to app-private so the user never loses a 2.4 GB download!
+                    }
+
+                    SharedInsertResult.NameCollision,
+                    SharedInsertResult.Failed,
+                    -> {
                         val privateTarget = ModelRegistry.modelFile(modelsDir, id)
                         movePartToTarget(partFile, privateTarget)
                         ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
                     }
-                } else {
-                    val privateTarget = ModelRegistry.modelFile(modelsDir, id)
-                    movePartToTarget(partFile, privateTarget)
-                    ResolvedModelFile(privateTarget, ModelStorageLocation.APP_PRIVATE)
                 }
             }
 
@@ -812,18 +823,51 @@ class ModelDownloadManager @Inject constructor(
         }
     }
 
+    private sealed interface SharedInsertResult {
+        data class Created(val uri: Uri) : SharedInsertResult
+        data object NameCollision : SharedInsertResult
+        data object Failed : SharedInsertResult
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun createPendingSharedDownloadUri(fileName: String): Uri? {
+    private fun createNonCollidingSharedDownloadUri(fileName: String): SharedInsertResult {
         deleteOwnedMediaStoreEntry(fileName)
+
+        // Probe with an immediate 0-byte non-pending entry first so MediaStore resolves any
+        // filename collision ("model (1).litertlm") against another app's file in <5ms BEFORE
+        // we stream hundreds of MB or GB.
+        val probeValues = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, MODEL_MIME_TYPE)
+            put(MediaStore.Downloads.RELATIVE_PATH, sharedRelativePath)
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        val probeUri = runCatching {
+            context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, probeValues)
+        }.getOrNull() ?: return SharedInsertResult.Failed
+
+        val probedName = queryUriNameAndSize(probeUri).first
+        runCatching { context.contentResolver.delete(probeUri, null, null) }
+        if (SharedModelResolver.isMediaStoreNameCollision(fileName, probedName)) {
+            return SharedInsertResult.NameCollision
+        }
+
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, MODEL_MIME_TYPE)
             put(MediaStore.Downloads.RELATIVE_PATH, sharedRelativePath)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
-        return runCatching {
+        val uri = runCatching {
             context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        }.getOrNull()
+        }.getOrNull() ?: return SharedInsertResult.Failed
+
+        val assignedName = queryUriNameAndSize(uri).first
+        if (SharedModelResolver.isMediaStoreNameCollision(fileName, assignedName)) {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            return SharedInsertResult.NameCollision
+        }
+        return SharedInsertResult.Created(uri)
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -840,23 +884,6 @@ class ModelDownloadManager @Inject constructor(
         val args = arrayOf(fileName, "$sharedRelativePath%")
         runCatching {
             context.contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, args)
-        }
-    }
-
-    private suspend fun copyMediaUriToPrivate(mediaUri: Uri, spec: ModelSpec, totalBytes: Long): File {
-        val partFile = File(modelsDir, "${spec.fileName}.part")
-        val targetFile = File(modelsDir, spec.fileName)
-        try {
-            val input = context.contentResolver.openInputStream(mediaUri)
-                ?: throw IOException("Unable to read downloaded model file.")
-            input.use { stream ->
-                streamToFile(stream, partFile, totalBytes) { _, _ -> }
-            }
-            movePartToTarget(partFile, targetFile)
-            return targetFile
-        } catch (t: Throwable) {
-            partFile.delete()
-            throw t
         }
     }
 

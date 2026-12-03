@@ -49,6 +49,7 @@ data class SettingsUiState(
     val hasSharedFolderDirectAccess: Boolean = false,
     val sharedFolderDisplayPath: String = SharedModelFolder.DISPLAY_PATH,
     val pendingDownloadPrompt: ModelDownloadPrompt? = null,
+    val modelActionNotice: String? = null,
 )
 
 @HiltViewModel
@@ -124,9 +125,17 @@ class SettingsViewModel @Inject constructor(
 
     fun moveModelToSharedFolder(id: ModelId) {
         viewModelScope.launch {
+            _uiState.update { it.copy(modelActionNotice = null) }
             modelManager.unloadModel(id)
-            modelDownloadManager.moveModelToSharedFolder(id)
+            val res = modelDownloadManager.moveModelToSharedFolder(id)
+            res.exceptionOrNull()?.message?.let { message ->
+                _uiState.update { it.copy(modelActionNotice = message) }
+            }
         }
+    }
+
+    fun dismissModelActionNotice() {
+        _uiState.update { it.copy(modelActionNotice = null) }
     }
 
     fun refreshBuckets() {
