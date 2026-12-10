@@ -13,16 +13,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -67,6 +72,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,6 +98,7 @@ fun RagAssistantBottomSheet(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var copied by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -114,16 +122,17 @@ fun RagAssistantBottomSheet(
             onDismiss()
         },
         sheetState = sheetState,
+        contentWindowInsets = { WindowInsets(0) },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
-            // Flagship Branded Header
+            // Flagship Branded Header (always anchored at top)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(
                     icon = Icons.Rounded.AutoAwesome,
@@ -150,286 +159,294 @@ fun RagAssistantBottomSheet(
                 )
             }
 
-            if (!uiState.deviceRamInfo.isRecommendedForRag) {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Memory,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Device has ${uiState.deviceRamInfo.formattedTotalRam()} RAM. 8 GB+ RAM is recommended for Gemma 4 E2B.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Editable attachment chips row (Top-5 items)
-            if (uiState.candidateItems.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val assignedById = uiState.selectedSources.associateBy { it.item.id }
-                    uiState.candidateItems.forEach { item ->
-                        val selected = item.id in uiState.selectedIds
-                        val tag = assignedById[item.id]?.tag
-                        val label = buildString {
-                            if (tag != null) append("$tag ")
-                            append(item.title)
-                        }
-                        InputChip(
-                            selected = selected,
-                            enabled = !uiState.isGenerating,
-                            onClick = { viewModel.toggleContextItem(item.id) },
-                            shape = RoundedCornerShape(12.dp),
-                            label = {
-                                Text(
-                                    text = label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (item.mediaType == MediaType.DOCUMENT_CHUNK) {
-                                        Icons.Rounded.Description
-                                    } else {
-                                        Icons.Rounded.Image
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            trailingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Exclude from context",
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-            }
-
             Spacer(Modifier.height(10.dp))
 
-            if (!uiState.isGemma4Ready) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Gemma 4 E2B (~2.41 GB) is required for AI Q&A",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Download or import the local Gemma 4 E2B .litertlm model in Settings to answer questions over your retrieved photos and documents.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onOpenSettings()
-                            },
-                            shape = RoundedCornerShape(12.dp),
+            // Scrollable, shrink-to-fit body so the input bar always remains visible above the IME.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (!uiState.deviceRamInfo.isRecommendedForRag) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Manage Local Models")
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-
-            if (uiState.isGenerating) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                )
-                uiState.statusMessage?.let { status ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
-            uiState.errorMessage?.let { err ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-
-            uiState.reportConfirmationMessage?.let { confirmation ->
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = confirmation,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = viewModel::dismissReportConfirmation) {
-                            Text("OK")
-                        }
-                    }
-                }
-            }
-
-            if (uiState.responseText.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 330.dp),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .padding(16.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        MarkdownCitationText(
-                            text = uiState.responseText,
-                            sources = uiState.responseSources,
-                            onSourceClick = { source -> onOpenCitationItem(source.item) },
-                        )
-
-                        if (uiState.responseSources.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                uiState.responseSources.forEach { source ->
-                                    AssistChip(
-                                        onClick = { onOpenCitationItem(source.item) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        label = { Text("${source.tag} ${source.item.title}", maxLines = 1) },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!uiState.isGenerating) {
-                            Spacer(Modifier.height(8.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                            Spacer(Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                TextButton(
-                                    onClick = {
-                                        copyResponseText(context, uiState.responseText)
-                                        copied = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (copied) "Copied" else "Copy", style = MaterialTheme.typography.labelMedium)
-                                }
-                                TextButton(
-                                    onClick = { shareResponseText(context, uiState.responseText) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Share,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Share", style = MaterialTheme.typography.labelMedium)
-                                }
-                                Spacer(Modifier.weight(1f))
-                                TextButton(
-                                    onClick = { showReportDialog = true },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Flag,
-                                        contentDescription = "Report AI response",
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Report", style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Memory,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Generated offline by Gemma 4 E2B — verify important details with cited sources.",
+                                text = "Device has ${uiState.deviceRamInfo.formattedTotalRam()} RAM. 8 GB+ RAM is recommended for Gemma 4 E2B.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.height(12.dp))
+
+                // Editable attachment chips row (Top-5 items)
+                if (uiState.candidateItems.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val assignedById = uiState.selectedSources.associateBy { it.item.id }
+                        uiState.candidateItems.forEach { item ->
+                            val selected = item.id in uiState.selectedIds
+                            val tag = assignedById[item.id]?.tag
+                            val label = buildString {
+                                if (tag != null) append("$tag ")
+                                append(item.title)
+                            }
+                            InputChip(
+                                selected = selected,
+                                enabled = !uiState.isGenerating,
+                                onClick = { viewModel.toggleContextItem(item.id) },
+                                shape = RoundedCornerShape(12.dp),
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (item.mediaType == MediaType.DOCUMENT_CHUNK) {
+                                            Icons.Rounded.Description
+                                        } else {
+                                            Icons.Rounded.Image
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Exclude from context",
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (!uiState.isGemma4Ready) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Gemma 4 E2B (~2.41 GB) is required for AI Q&A",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Download or import the local Gemma 4 E2B .litertlm model in Settings to answer questions over your retrieved photos and documents.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenSettings()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Manage Local Models")
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (uiState.isGenerating) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    )
+                    uiState.statusMessage?.let { status ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                uiState.errorMessage?.let { err ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+
+                uiState.reportConfirmationMessage?.let { confirmation ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = confirmation,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = viewModel::dismissReportConfirmation) {
+                                Text("OK")
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.responseText.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            MarkdownCitationText(
+                                text = uiState.responseText,
+                                sources = uiState.responseSources,
+                                onSourceClick = { source -> onOpenCitationItem(source.item) },
+                            )
+
+                            if (uiState.responseSources.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    uiState.responseSources.forEach { source ->
+                                        AssistChip(
+                                            onClick = { onOpenCitationItem(source.item) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            label = { Text("${source.tag} ${source.item.title}", maxLines = 1) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!uiState.isGenerating) {
+                                Spacer(Modifier.height(8.dp))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            copyResponseText(context, uiState.responseText)
+                                            copied = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (copied) "Copied" else "Copy", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    TextButton(
+                                        onClick = { shareResponseText(context, uiState.responseText) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Share", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(
+                                        onClick = { showReportDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Flag,
+                                            contentDescription = "Report AI response",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Report", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                Text(
+                                    text = "Generated offline by Gemma 4 E2B — verify important details with cited sources.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            val canSubmit = uiState.isGemma4Ready &&
+                !uiState.isGenerating &&
+                uiState.question.isNotBlank() &&
+                uiState.selectedIds.isNotEmpty()
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -442,6 +459,15 @@ fun RagAssistantBottomSheet(
                     placeholder = { Text("Ask about these photos or documents...") },
                     enabled = uiState.isGemma4Ready && !uiState.isGenerating,
                     maxLines = 3,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (canSubmit) {
+                                keyboardController?.hide()
+                                viewModel.submitQuestion()
+                            }
+                        },
+                    ),
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.weight(1f),
                 )
@@ -456,19 +482,20 @@ fun RagAssistantBottomSheet(
                     }
                 } else {
                     FilledIconButton(
-                        onClick = viewModel::submitQuestion,
+                        onClick = {
+                            keyboardController?.hide()
+                            viewModel.submitQuestion()
+                        },
                         shape = CircleShape,
                         modifier = Modifier.size(48.dp),
-                        enabled = uiState.isGemma4Ready &&
-                            uiState.question.isNotBlank() &&
-                            uiState.selectedIds.isNotEmpty(),
+                        enabled = canSubmit,
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send question")
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
         }
     }
 

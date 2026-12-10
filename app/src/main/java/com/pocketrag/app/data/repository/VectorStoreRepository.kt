@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -85,7 +86,10 @@ class VectorStoreRepository @Inject constructor(
         dao.deleteAll()
     }
 
-    fun observeRecent(limit: Int = 12): Flow<List<IndexedItemEntity>> = dao.observeRecent(limit)
+    fun observeRecent(limit: Int = 12): Flow<List<IndexedItemEntity>> =
+        dao.observeRecent(limit).map { items ->
+            items.distinctBy { it.sourceUri }
+        }
 
     fun observeTotalCount(): Flow<Int> = dao.observeTotalCount()
 

@@ -79,8 +79,8 @@ Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-andr
 - **Storage & Integrity (Shared `Downloads/LiteRT-LM` + Private Fallback):**
   - Models are downloaded directly into the public shared folder **`Downloads/LiteRT-LM`** (`/storage/emulated/0/Download/LiteRT-LM`) so any local-AI app on the device (e.g., Edge Copilot, AI Edge Gallery) can discover or import the same `.litertlm` file without re-downloading.
   - **Zero-Copy Direct Sharing (Optional):** Declares optional `MANAGE_EXTERNAL_STORAGE` (All Files Access). When granted, PocketRAG directly reads, writes, and auto-discovers `.litertlm` files placed in `Downloads/LiteRT-LM` by any app (matching canonical filenames or case-insensitive family aliases) with zero file duplication.
-  - **Zero-Permission Fallback:** When `MANAGE_EXTERNAL_STORAGE` is not granted, downloads stream atomically into `Downloads/LiteRT-LM` via `MediaStore.Downloads` (`IS_PENDING=1` -> `0`) with zero extra permissions, loading directly if FUSE-readable or falling back to app-private `context.filesDir/models/` + SAF `ACTION_OPEN_DOCUMENT` import.
-  - Existing models stored in app-private `filesDir/models/` can be migrated in one tap via **"Move to Downloads/LiteRT-LM"** in Settings. Deleting a shared model prompts with a confirmation warning that other local-AI apps may depend on it.
+  - **Zero-Permission Fallback:** When `MANAGE_EXTERNAL_STORAGE` is not granted (`play` flavor), downloads stream directly into an `IS_PENDING = 1` `MediaStore.Downloads` entry inside `Downloads/LiteRT-LM` with HTTP `Range` resume (`1x` disk space, zero post-download copy), finalizing atomically in-place via `IS_PENDING = 0` and falling back to app-private `context.filesDir/models/` only on cross-app filename collisions or OEM FUSE read restrictions.
+  - Existing models stored in app-private `filesDir/models/` can be migrated in one tap via **"Move to Downloads/LiteRT-LM"** in Settings (with pre-flight temporary free-space check). Deleting a shared model prompts with a confirmation warning that other local-AI apps may depend on it.
   - Exposes `StateFlow<Map<ModelId, ModelFileState>>` (`NotDownloaded`, `Downloading(progress, bytesDownloaded, totalBytes)`, `Importing(progress)`, `Ready(fileSizeBytes, location)`, `Error(message)`).
 - **RAM Orchestration (`Mutex`):**
   - A single `Mutex` guards all engine lifecycle transitions (`activeEngineState`: `None`, `Embedder(EmbeddingEngine)`, `Generator(Engine)`).
@@ -162,14 +162,14 @@ Hosted on Google Maven (`google()`). Verified via `javap` against `litertlm-andr
 - **Quick Filter Chips:** Horizontally scrollable `FilterChip` row: **All**, **Photos**, **Documents**, **Screenshots & Receipts**.
 - **Empty / Onboarding State (`EmptySearchState`):**
   - If required model (`EmbeddingGemma 2`) is missing or media/document permissions aren't set up: step-by-step privacy-first onboarding card (*"100% Private & Offline: your files never leave your phone"*) with actions to grant photo permissions, pick SAF document folders, and download/import `EmbeddingGemma 2` (300 MB) and optionally `Gemma 4 E2B` (2.58 GB).
-  - When ready & query is empty: grid of clickable `SuggestionChip` queries (*"Receipts & invoices"*, *"Beach photos"*, *"Signed documents"*, *"Meeting notes"*) + a **"Recently Indexed"** horizontal/compact preview section.
+  - When ready & query is empty: grid of clickable `SuggestionChip` queries (*"Receipts & invoices"*, *"Beach photos"*, *"Signed documents"*, *"Meeting notes"*) + a **"Recently Indexed"** horizontal/compact preview section deduplicated by `sourceUri` (1 card per distinct document, never 1 per chunk; distinct document counts also reflected in `observeTotalCount` / `observeCountByType` with Room schema preserved at `v1`).
 - **Hybrid Results View:**
   - **Photos Section:** 2- or 3-column `LazyVerticalStaggeredGrid` (or unified `LazyColumn` with embedded responsive photo grid + document list to avoid nested scroll conflicts) with `16.dp` rounded corners, async Coil loading, subtle date badge overlay, and tap-to-open full-screen photo preview sheet/dialog with **Share**, **Open original**, and **Analyze with AI** actions.
   - **Documents Section:** `ElevatedCard` items with file type icon, title, page number badge (`Page N`), 2–3 line snippet with highlighted matching query terms, and semantic affinity score pill (e.g. `84% match`).
 - **Contextual `ExtendedFloatingActionButton`:** Shown when search results are non-empty: **"✨ Ask AI about these results"** (launches `RagAssistantBottomSheet`, or prompts to install `Gemma 4 E2B` if not yet downloaded).
 
 ### 3.2 `RagAssistantBottomSheet`
-- Material 3 `ModalBottomSheet`.
+- Material 3 `ModalBottomSheet` using `contentWindowInsets = { WindowInsets(0) }` + `WindowInsets.navigationBars.union(WindowInsets.ime)` with a shrink-to-fit scrollable middle body so the prompt input field + Send button always remain visible directly above the software keyboard on edge-to-edge devices.
 - Editable row of `InputChip` attachments pre-populated with Top-5 retrieved items (user can tap `×` to exclude or re-add items before submitting).
 - Prompt input field + Send / Stop button.
 - Model switching status banner (e.g. *"Unloading embedder & loading Gemma 4 E2B..."*) while `ModelManager` swaps engines.

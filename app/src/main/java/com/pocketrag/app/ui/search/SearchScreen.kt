@@ -607,7 +607,11 @@ private fun StatusStrip(
             )
             Spacer(Modifier.width(7.dp))
             Text(
-                text = "%,d items ready offline".format(totalIndexedCount),
+                text = if (totalIndexedCount == 1) {
+                    "1 item ready offline"
+                } else {
+                    "%,d items ready offline".format(totalIndexedCount)
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1061,10 +1065,11 @@ private fun RecentItemCard(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = item.pageNumber?.let { "Page $it" } ?: item.folderBucket,
+                        text = item.folderBucket.ifBlank { item.pageNumber?.let { "Page $it" } ?: "Document" },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

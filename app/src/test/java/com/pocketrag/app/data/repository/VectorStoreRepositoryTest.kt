@@ -6,7 +6,10 @@ import com.pocketrag.app.data.local.entity.IndexedItemEntity
 import com.pocketrag.app.data.local.entity.MediaType
 import com.pocketrag.app.domain.math.VectorMath
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -136,5 +139,26 @@ class VectorStoreRepositoryTest {
 
         assertEquals(listOf(3L, 4L), results.map { it.item.id })
         assertTrue(results[0].score > results[1].score)
+    }
+
+    @Test
+    fun `observeRecent deduplicates multiple chunks from the same document sourceUri`() = runTest {
+        val dao = mockk<IndexedItemDao>()
+        val docChunk0 = entity(1, MediaType.DOCUMENT_CHUNK, floatArrayOf(1f, 0f, 0f, 0f), "Report.pdf", sourceUri = "content://docs/report.pdf")
+            .copy(chunkIndex = 0, pageNumber = 1)
+        val docChunk1 = entity(2, MediaType.DOCUMENT_CHUNK, floatArrayOf(1f, 0f, 0f, 0f), "Report.pdf", sourceUri = "content://docs/report.pdf")
+            .copy(chunkIndex = 1, pageNumber = 2)
+        val docChunk2 = entity(3, MediaType.DOCUMENT_CHUNK, floatArrayOf(1f, 0f, 0f, 0f), "Report.pdf", sourceUri = "content://docs/report.pdf")
+            .copy(chunkIndex = 2, pageNumber = 3)
+        val photo = entity(4, MediaType.IMAGE, floatArrayOf(0f, 1f, 0f, 0f), "Beach.jpg", sourceUri = "content://media/4")
+
+        every { dao.observeRecent(10) } returns flowOf(listOf(docChunk0, docChunk1, docChunk2, photo))
+
+        val repo = VectorStoreRepository(dao, DatabaseSizeProvider { 1024L })
+        val recent = repo.observeRecent(limit = 10).first()
+
+        assertEquals(2, recent.size)
+        assertEquals(listOf("content://docs/report.pdf", "content://media/4"), recent.map { it.sourceUri })
+        assertEquals(0, recent[0].chunkIndex)
     }
 }

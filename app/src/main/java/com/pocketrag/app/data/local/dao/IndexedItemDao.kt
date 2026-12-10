@@ -31,7 +31,19 @@ interface IndexedItemDao {
         mediaTypes: List<MediaType>,
     ): List<IndexedItemEntity>
 
-    @Query("SELECT * FROM indexed_items ORDER BY timestamp DESC LIMIT :limit")
+    @Query(
+        """
+        SELECT i.* FROM indexed_items i
+        INNER JOIN (
+            SELECT sourceUri, MIN(chunkIndex) AS minChunkIndex, MAX(timestamp) AS latestTimestamp
+            FROM indexed_items
+            GROUP BY sourceUri
+        ) grouped
+        ON i.sourceUri = grouped.sourceUri AND i.chunkIndex = grouped.minChunkIndex
+        ORDER BY grouped.latestTimestamp DESC, i.id DESC
+        LIMIT :limit
+        """,
+    )
     fun observeRecent(limit: Int): Flow<List<IndexedItemEntity>>
 
     @Query("SELECT DISTINCT sourceUri FROM indexed_items")
@@ -52,12 +64,12 @@ interface IndexedItemDao {
     @Query("DELETE FROM indexed_items")
     suspend fun deleteAll()
 
-    @Query("SELECT COUNT(*) FROM indexed_items")
+    @Query("SELECT COUNT(DISTINCT sourceUri) FROM indexed_items")
     fun observeTotalCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM indexed_items WHERE mediaType = :mediaType")
+    @Query("SELECT COUNT(DISTINCT sourceUri) FROM indexed_items WHERE mediaType = :mediaType")
     fun observeCountByType(mediaType: MediaType): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM indexed_items")
+    @Query("SELECT COUNT(DISTINCT sourceUri) FROM indexed_items")
     suspend fun getTotalCount(): Int
 }
